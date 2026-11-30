@@ -36,15 +36,19 @@ const Board = styled.div`
     .band {
       display: block;
       grid-row: 1 / 5;
+      /* a tint and an edge, so the two chains read apart in both themes, not only by hue */
       background: var(--surface-2);
+      border: 1px solid var(--stroke);
       border-radius: var(--r-lg);
       margin: 0 -12px -12px;
     }
     .band.arc {
       grid-column: 1 / 4;
+      background: color-mix(in srgb, var(--blue) 7%, var(--surface-2));
     }
     .band.arb {
       grid-column: 5 / 8;
+      background: color-mix(in srgb, var(--purple) 7%, var(--surface-2));
     }
     .chain {
       display: block;
@@ -378,7 +382,7 @@ export const PathPanel: React.FC<{ path: CasePath }> = ({ path }) => {
         <div>
           <h2 id="x402-path-h">{path.final ? "What happened" : "Where the case is"}</h2>
           <p>
-            {path.done} of 8 steps done.{" "}
+            Court path: {path.done} of 8 steps.{" "}
             {path.final
               ? "Nothing more happens on this path."
               : "This page reads both chains again as the case moves; you can close it and come back."}

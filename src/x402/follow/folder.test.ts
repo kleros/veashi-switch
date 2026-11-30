@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { hexToBigInt, keccak256, toBytes } from "viem";
-import { agreementMatchesSalt, deliveredNameFromListing, gatewayUrl, ipfsPath, listingHasAgreement, offerOf, sha256Hex } from "./folder";
+import {
+  agreementMatchesSalt,
+  deliveredNameFromListing,
+  gatewayUrl,
+  ipfsPath,
+  listingHasAgreement,
+  offerOf,
+  readFolder,
+  sha256Hex,
+} from "./folder";
 
 // The folder pinned for dispute 2 (1 Dec 2026), as cdn.kleros.link lists it.
 const CID = "bafybeigpnxz6iszrqsbppzovesqagbgzukjafta3m5zkh6djeeowvvzs64";
@@ -48,5 +57,64 @@ describe("the agreement folder", () => {
 
   it("hashes a file with SHA-256", async () => {
     expect(await sha256Hex(new TextEncoder().encode("abc"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+});
+
+describe("readFolder: what the gateway gave, and what it did not", () => {
+  const root = gatewayUrl(CID);
+  const agreement = toBytes(AGREEMENT);
+  const salt = hexToBigInt(keccak256(agreement));
+  // a file whose SHA-256 is not the one the agreement names
+  const delivered = new TextEncoder().encode("not the bulb");
+  /** A gateway that answers each URL as given: bytes, or an HTTP status. */
+  const gateway =
+    (answers: Record<string, Uint8Array | string | number>): typeof fetch =>
+    async (input) => {
+      const a = answers[String(input)];
+      if (a === undefined || typeof a === "number") return new Response(null, { status: a ?? 404 });
+      return new Response(a, { status: 200 });
+    };
+  const healthy = { [`${root}/`]: LISTING, [`${root}/agreement.json`]: agreement, [`${root}/delivered.png`]: delivered };
+
+  it("reads the folder, and gives the hash verdict for the agreement the payment was signed with", async () => {
+    const view = await readFolder(`/ipfs/${CID}`, salt, gateway(healthy));
+    expect(view.failed).toBeUndefined();
+    expect(view.saltMatches).toBe(true);
+    expect(view.hashMatches).toBe(false);
+    expect(view.delivered?.name).toBe("delivered.png");
+  });
+
+  it("gives no hash verdict for an agreement that is not the signed one", async () => {
+    const view = await readFolder(`/ipfs/${CID}`, 1n, gateway(healthy));
+    expect(view.saltMatches).toBe(false);
+    expect(view.hashMatches).toBeUndefined();
+  });
+
+  it("records a gateway failure as a failed read, never as a missing file", async () => {
+    const view = await readFolder(`/ipfs/${CID}`, salt, gateway({ ...healthy, [`${root}/agreement.json`]: 504 }));
+    expect(view.failed).toEqual({ agreement: true });
+    expect(view.offer).toBeUndefined();
+    expect(view.hashMatches).toBeUndefined();
+  });
+
+  it("without the listing, still opens the agreement where the SDK puts it, and links it there", async () => {
+    const view = await readFolder(`/ipfs/${CID}`, salt, gateway({ ...healthy, [`${root}/`]: 504 }));
+    expect(view.failed).toEqual({ listing: true });
+    expect(view.agreementUrl).toBe(`${root}/agreement.json`);
+    expect(view.saltMatches).toBe(true);
+    expect(view.delivered?.name).toBe("delivered.png");
+  });
+
+  it("says nothing about the delivered file when neither the listing nor the file answered", async () => {
+    const down = gateway({ ...healthy, [`${root}/`]: 504, [`${root}/delivered.png`]: 504 });
+    const view = await readFolder(`/ipfs/${CID}`, salt, down);
+    expect(view.failed).toEqual({ listing: true, delivered: true });
+    expect(view.delivered).toBeUndefined();
+  });
+
+  it("knows a folder without a delivered file from one it could not read", async () => {
+    const view = await readFolder(`/ipfs/${CID}`, salt, gateway({ ...healthy, [`${root}/`]: LISTING.replace(/\n.*delivered\.png.*$/m, "") }));
+    expect(view.failed).toBeUndefined();
+    expect(view.delivered).toBeUndefined();
   });
 });

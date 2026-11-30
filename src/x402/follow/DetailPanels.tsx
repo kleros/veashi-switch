@@ -1,17 +1,29 @@
 import React from "react";
 import styled from "styled-components";
-import { formatAmount, shortAddress, shortHash } from "../../components/format";
+import { shortAddress, shortHash } from "../../components/format";
 import { Loader } from "../../components/Loader";
 import { useCopy } from "../../components/Toast";
-import { Icon, Panel, PanelHead } from "../../components/ui";
+import { Icon, LibButton, Panel, PanelHead } from "../../components/ui";
+import promisedPicture from "../buy/promised-bulb.png";
 import { X402 } from "../config";
 import type { FolderView } from "./folder";
-import { arcAddressUrl, arcTxUrl, clockOf, courtCaseUrl, feeFact, type FollowRead, type Viewer } from "./model";
+import {
+  amountOf,
+  arcAddressUrl,
+  arcTxUrl,
+  clockOf,
+  courtCaseUrl,
+  feeFact,
+  formatAgo,
+  formatLeft,
+  wasDisputed,
+  type FollowRead,
+  type Viewer,
+} from "./model";
 
 // The payment's facts (amounts, buyer, merchant, window, state) and, once disputed, what the jurors open: the
 // agreement folder (board C3's case summary, and "Jurors see").
 
-const usdc = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
 
 const Facts = styled.dl<{ $wide: boolean }>`
   margin: 0;
@@ -102,17 +114,44 @@ function stateWords(read: FollowRead): string {
   }
 }
 
+/** A day and time on the visitor's clock: the date only when it is not today. */
+function dayAndTime(seconds: number): string {
+  const at = new Date(seconds * 1000);
+  const today = at.toDateString() === new Date().toDateString();
+  return `${today ? "" : `${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, `}${clockOf(seconds)}`;
+}
+
+/**
+ * The dispute window row: when it ends or ended, with how far that is from now; for a payment that no longer needs it,
+ * why not (released or refunded early, or disputed).
+ */
+export function windowFact(read: FollowRead): { label: string; text: string } {
+  const { status } = read;
+  const p = status.payment!;
+  const end = Number(p.disputeWindowEnd);
+  const now = Number(status.now);
+  if (status.stage === "settled" && !wasDisputed(status)) {
+    if (status.outcome === "released-early") return { label: "Dispute window", text: "Not needed: released early" };
+    if (status.outcome === "refunded") return { label: "Dispute window", text: "Not needed: refunded" };
+  }
+  if (status.stage === "in-court" || (status.stage === "settled" && status.outcome === "ruled"))
+    return { label: "Dispute window", text: "Closed by the dispute" };
+  return now >= end
+    ? { label: "Dispute window closed", text: `${dayAndTime(end)} (${formatAgo(now - end)} ago)` }
+    : { label: "Dispute window ends", text: `${dayAndTime(end)} (in ${formatLeft(end - now)})` };
+}
+
 export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Viewer; wide: boolean }> = ({ read, hash, viewer, wide }) => {
   const copy = useCopy();
   const p = read.status.payment!;
   const d = read.status.dispute;
   const fee = feeFact(read);
+  const usdc = amountOf(read.status);
+  const settled = read.status.stage === "settled";
   const inEscrow = ["Authorized", "Disputed", "Resolved"].includes(p.status) ? p.authorizedAmount - p.capturedAmount : 0n;
-  const refunded = p.status === "Voided" ? p.authorizedAmount - p.capturedAmount : 0n;
-  const end = Number(p.disputeWindowEnd);
-  const closed = Number(read.status.now) >= end;
-  const sameDay = new Date(end * 1000).toDateString() === new Date().toDateString();
-  const endText = `${sameDay ? "" : `${new Date(end * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, `}${clockOf(end)}`;
+  // Settled: whatever was not captured went back to the buyer, whichever way it settled.
+  const refunded = settled ? p.authorizedAmount - p.capturedAmount : 0n;
+  const windowRow = windowFact(read);
   return (
     <Panel aria-labelledby="x402-pay-h" data-testid="x402-payment-facts" $span={wide ? 12 : 6}>
       <PanelHead>
@@ -147,8 +186,8 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
           <dd>{stateWords(read)}</dd>
         </div>
         <div>
-          <dt>{closed ? "Dispute window closed" : "Dispute window ends"}</dt>
-          <dd>{endText}</dd>
+          <dt>{windowRow.label}</dt>
+          <dd>{windowRow.text}</dd>
         </div>
         <div>
           <dt>Buyer{viewer === "buyer" ? " (you)" : ""}</dt>
@@ -273,6 +312,11 @@ const Files = styled.div`
   .verdict.err {
     color: var(--err);
   }
+  .verdict.warn {
+    color: var(--warn);
+    font-weight: 400;
+    align-items: center;
+  }
   .verdict.plain {
     color: var(--text-2);
     font-weight: 400;
@@ -305,89 +349,137 @@ const shortSha = (sha: string) => `${sha.slice(0, 8)}…${sha.slice(-8)}`;
 /** The offer's words without the hash they end with: the hash is shown on its own line. */
 const withoutHash = (text: string) => text.replace(/\s*SHA-256\b.{0,40}?\b[0-9a-fA-F]{64}\b\.?\s*$/, "") || text;
 
-export const FilesPanel: React.FC<{ uri: string; folder: FolderView | undefined; loading: boolean }> = ({ uri, folder, loading }) => (
-  <Panel aria-labelledby="x402-files-h" data-testid="x402-files" $span={6}>
-    <PanelHead>
-      <div>
-        <h2 id="x402-files-h">What the jurors open</h2>
-        <p>The buyer pinned these files when disputing. Jurors open them through the Court's IPFS gateway.</p>
-      </div>
-    </PanelHead>
-    {loading && !folder ? (
-      <Loader label="Opening the files…" />
-    ) : !folder?.agreementUrl ? (
-      <p className="sub">
-        The agreement is recorded as <code>{uri}</code>, which is not an IPFS link the Court can open.
-      </p>
-    ) : (
-      <Files>
-        <div className="pair">
-          <div className="file">
-            <h3>Promised in the agreement</h3>
-            <p>{folder.offer?.description ? withoutHash(folder.offer.description) : "The agreement names no file."}</p>
-            {folder.offer?.sha256 && (
-              <p>
-                SHA-256 <span className="sha">{shortSha(folder.offer.sha256)}</span>
-              </p>
-            )}
-          </div>
-          <div className="file">
-            <h3>Pinned by the buyer</h3>
-            {folder.delivered ? (
-              <>
-                {folder.delivered.isImage && (
-                  <img className="thumb" src={folder.delivered.url} alt="The file the buyer pinned" loading="lazy" />
-                )}
-                <p>{folder.delivered.name}</p>
-                {folder.delivered.sha256 && (
-                  <p>
-                    SHA-256 <span className="sha">{shortSha(folder.delivered.sha256)}</span>
-                  </p>
-                )}
-              </>
-            ) : (
-              <p>No delivered file in the folder.</p>
-            )}
-          </div>
+export const FilesPanel: React.FC<{
+  uri: string;
+  folder: FolderView | undefined;
+  loading: boolean;
+  refreshing?: boolean;
+  onRetry?: () => void;
+  /** The latest dispute's case was never opened: no juror saw these files. */
+  noCase?: boolean;
+}> = ({ uri, folder, loading, refreshing, onRetry, noCase }) => {
+  const failed = folder?.failed;
+  const promisedIsOurs = folder?.offer?.sha256 === X402.offeredSha256;
+  return (
+    <Panel aria-labelledby="x402-files-h" data-testid="x402-files" $span={6}>
+      <PanelHead>
+        <div>
+          <h2 id="x402-files-h">{noCase ? "The dispute files" : "What the jurors open"}</h2>
+          <p>
+            {noCase
+              ? "The court case was not opened, so no jurors saw these. A new dispute pins them again."
+              : "The buyer saved these files on IPFS when disputing. Jurors open them from there."}
+          </p>
         </div>
-        {folder.hashMatches === false ? (
-          <p className="verdict err" data-testid="x402-hash-verdict">
-            <Icon.alert />
-            The pinned file's SHA-256 is not the one the offer names.
-          </p>
-        ) : folder.hashMatches === true ? (
-          <p className="verdict ok" data-testid="x402-hash-verdict">
-            <Icon.check />
-            The pinned file's SHA-256 is the one the offer names.
-          </p>
-        ) : null}
-        {folder.saltMatches !== undefined && (
-          <p className={`verdict ${folder.saltMatches ? "plain" : "err"}`}>
-            {folder.saltMatches ? <Icon.check /> : <Icon.alert />}
-            {folder.saltMatches
-              ? "The agreement hashes to the payment's salt: it is the one the payment was signed with."
-              : "The agreement does not hash to the payment's salt."}
-          </p>
-        )}
-        <p className="links">
-          <a href={folder.agreementUrl} target="_blank" rel="noreferrer">
-            agreement.json
-            <Icon.external />
-          </a>
-          {folder.delivered && (
-            <a href={folder.delivered.url} target="_blank" rel="noreferrer">
-              {folder.delivered.name}
-              <Icon.external />
-            </a>
-          )}
-          {folder.folderUrl && (
-            <a href={folder.folderUrl} target="_blank" rel="noreferrer">
-              The whole folder
-              <Icon.external />
-            </a>
-          )}
+      </PanelHead>
+      {loading && !folder ? (
+        <Loader label="Opening the files…" />
+      ) : !folder?.agreementUrl ? (
+        <p className="sub">
+          The agreement is recorded as <code>{uri}</code>, which is not an IPFS link the Court can open.
         </p>
-      </Files>
-    )}
-  </Panel>
-);
+      ) : (
+        <Files>
+          {failed && (
+            <p className="verdict warn" role="status" data-testid="x402-files-failed">
+              <Icon.alert />
+              <span>
+                Could not open {failed.listing || (failed.agreement && failed.delivered) ? "the files" : "one of the files"}{" "}
+                on cdn.kleros.link right now.{" "}
+                {onRetry && (
+                  <LibButton
+                    small
+                    variant="secondary"
+                    type="button"
+                    text={refreshing ? "Trying…" : "Try again"}
+                    disabled={refreshing}
+                    onClick={onRetry}
+                  />
+                )}
+              </span>
+            </p>
+          )}
+          <div className="pair">
+            <div className="file">
+              <h3>Promised in the agreement</h3>
+              {promisedIsOurs && (
+                <img className="thumb" src={promisedPicture} alt="Promised: a lit light bulb" loading="lazy" />
+              )}
+              <p>
+                {folder.offer?.description
+                  ? withoutHash(folder.offer.description)
+                  : failed?.agreement
+                    ? "Could not open the agreement right now."
+                    : "The agreement names no file."}
+              </p>
+              {folder.offer?.sha256 && (
+                <p>
+                  SHA-256 <span className="sha">{shortSha(folder.offer.sha256)}</span>
+                </p>
+              )}
+            </div>
+            <div className="file">
+              <h3>Pinned by the buyer</h3>
+              {folder.delivered ? (
+                <>
+                  {folder.delivered.isImage && folder.delivered.sha256 && (
+                    <img className="thumb" src={folder.delivered.url} alt="The file the buyer pinned" loading="lazy" />
+                  )}
+                  <p>{folder.delivered.name}</p>
+                  {folder.delivered.sha256 ? (
+                    <p>
+                      SHA-256 <span className="sha">{shortSha(folder.delivered.sha256)}</span>
+                    </p>
+                  ) : (
+                    <p>Could not open it right now.</p>
+                  )}
+                </>
+              ) : failed?.listing || failed?.delivered ? (
+                <p>Could not read the folder right now.</p>
+              ) : (
+                <p>No delivered file in the folder.</p>
+              )}
+            </div>
+          </div>
+          {folder.hashMatches === false ? (
+            <p className="verdict err" data-testid="x402-hash-verdict">
+              <Icon.alert />
+              The file the buyer pinned is not the picture the agreement promised.
+            </p>
+          ) : folder.hashMatches === true ? (
+            <p className="verdict ok" data-testid="x402-hash-verdict">
+              <Icon.check />
+              The file the buyer pinned is the picture the agreement promised.
+            </p>
+          ) : null}
+          {folder.saltMatches !== undefined && (
+            <p className={`verdict ${folder.saltMatches ? "plain" : "err"}`}>
+              {folder.saltMatches ? <Icon.check /> : <Icon.alert />}
+              {folder.saltMatches
+                ? "This agreement is the one the payment was signed with."
+                : "This agreement is not the one the payment was signed with, so it says nothing about what was promised."}
+            </p>
+          )}
+          <p className="links">
+            <a href={folder.agreementUrl} target="_blank" rel="noreferrer">
+              agreement.json
+              <Icon.external />
+            </a>
+            {folder.delivered && (
+              <a href={folder.delivered.url} target="_blank" rel="noreferrer">
+                {folder.delivered.name}
+                <Icon.external />
+              </a>
+            )}
+            {folder.folderUrl && (
+              <a href={folder.folderUrl} target="_blank" rel="noreferrer">
+                The whole folder
+                <Icon.external />
+              </a>
+            )}
+          </p>
+        </Files>
+      )}
+    </Panel>
+  );
+};

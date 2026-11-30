@@ -53,7 +53,10 @@ export function useFollow(hash: Hex | null) {
   return { query: stage, read, linksLoading: links.isFetching && !links.data, notFoundPolling };
 }
 
-/** The agreement folder, read once: what is pinned does not change. */
+/**
+ * The agreement folder: what is pinned does not change, so a full read is kept. A read the gateway did not fully
+ * answer is tried again twice, 10 then 20 s later; the panel also offers Try again.
+ */
 export function useFolder(uri: string | undefined, salt: bigint | undefined) {
   return useQuery({
     queryKey: ["x402-folder", uri, salt?.toString()],
@@ -62,6 +65,7 @@ export function useFolder(uri: string | undefined, salt: bigint | undefined) {
     staleTime: Infinity,
     retry: 0,
     refetchOnWindowFocus: false,
+    refetchInterval: (query) => (query.state.data?.failed && query.state.dataUpdateCount < 3 ? 10_000 * query.state.dataUpdateCount : false),
   });
 }
 

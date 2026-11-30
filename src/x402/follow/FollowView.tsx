@@ -7,7 +7,7 @@ import type { FolderView } from "./folder";
 import { NowCard } from "./NowCard";
 import { PathPanel } from "./PathPanel";
 import { Phases } from "./Phases";
-import { casePath, chainNow, nowView, type FollowRead, type Viewer } from "./model";
+import { casePath, chainNow, isFailureStep, nowView, type FollowRead, type Viewer } from "./model";
 
 // One payment, as read: the four steps, the answer, the dispute's path, the facts and the jurors' files. Presentational,
 // so the live page and the development preview of every state render the same thing.
@@ -39,7 +39,7 @@ export const FollowView: React.FC<{
   viewer: Viewer;
   /** The local clock, ticking while a window runs. */
   clockMs: number;
-  folder: { data?: FolderView; loading: boolean };
+  folder: { data?: FolderView; loading: boolean; refreshing?: boolean; onRetry?: () => void };
   fresh?: React.ReactNode;
 }> = ({ hash, read, viewer, clockMs, folder, fresh }) => {
   const view = nowView(read, viewer);
@@ -49,7 +49,8 @@ export const FollowView: React.FC<{
   const uri = p?.agreementURI ?? "";
   const stage = read.status.stage;
   // The buyer can still act on an open window: the buy page holds the file and the release and dispute buttons.
-  const canAct = viewer === "buyer" && (stage === "window-open" || (stage === "case-not-opened" && read.status.dispute?.step === "reopened"));
+  const reopened = stage === "case-not-opened" && read.status.dispute?.step === "reopened";
+  const canAct = viewer === "buyer" && (stage === "window-open" || reopened);
   return (
     <Stack>
       {p && <Phases status={read.status} court={read.court} />}
@@ -75,7 +76,16 @@ export const FollowView: React.FC<{
       {p && (
         <div className="details">
           <PaymentPanel read={read} hash={hash} viewer={viewer} wide={uri === ""} />
-          {uri !== "" && <FilesPanel uri={uri} folder={folder.data} loading={folder.loading} />}
+          {uri !== "" && (
+            <FilesPanel
+              uri={uri}
+              folder={folder.data}
+              loading={folder.loading}
+              refreshing={folder.refreshing}
+              onRetry={folder.onRetry}
+              noCase={read.status.dispute !== undefined && isFailureStep(read.status.dispute.step)}
+            />
+          )}
         </div>
       )}
       {stage === "settled" && (

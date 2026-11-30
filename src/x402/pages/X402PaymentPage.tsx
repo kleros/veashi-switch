@@ -139,7 +139,7 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
       read={read}
       viewer={viewer}
       clockMs={clockMs}
-      folder={{ data: folder.data, loading: folder.isLoading }}
+      folder={{ data: folder.data, loading: folder.isLoading, refreshing: folder.isFetching, onRetry: () => void folder.refetch() }}
       fresh={
         <Fresh
           read={read}
@@ -182,7 +182,7 @@ const Preview: React.FC<{ name: string }> = ({ name }) => {
       read={read}
       viewer={viewerOf(read.status, address)}
       clockMs={clockMs}
-      folder={{ data: folder.data, loading: folder.isLoading }}
+      folder={{ data: folder.data, loading: folder.isLoading, refreshing: folder.isFetching, onRetry: () => void folder.refetch() }}
       fresh={<Fresh read={read} error={null} failedAt={null} refreshing={false} every={pollMs(read.status)} />}
     />
   );
