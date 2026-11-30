@@ -4,6 +4,8 @@
 import type { Address, Hex } from "viem";
 import { isAddressEqual } from "viem";
 import type { KlerosX402DisputeStep, KlerosX402PaymentStatus } from "kleros-x402-sdk";
+import { formatAmount } from "../../components/format";
+import { X402 } from "../config";
 
 export type BuyStep = 1 | 2 | 3 | 4;
 
@@ -190,8 +192,8 @@ export interface Payout {
   tone: "ok" | "warn" | "info";
   title: string;
   body: string;
-  /** Who got the money. */
-  to: "buyer" | "shop" | "pending";
+  /** Who got the money: "split" when each side got a part. */
+  to: "buyer" | "shop" | "split" | "pending";
 }
 
 /** How the payment ended, or will: the Payout step. `amount` is the price as text ("0.01 USDC"). */
@@ -200,23 +202,33 @@ export function payoutOf(status: KlerosX402PaymentStatus | undefined, local: Loc
     return {
       tone: "info",
       title: "The window closed without a dispute",
-      body: `The shop can now collect the ${amount}. Nobody can dispute this payment any more.`,
+      body: `The merchant can now collect the ${amount}. Nobody can dispute this payment any more.`,
       to: "shop",
     };
   if (status?.stage === "settled") {
     const p = status.payment;
+    // A partial capture (the merchant refunded part): both legs, never the whole amount to one side.
+    if (p && p.capturedAmount > 0n && p.capturedAmount < p.authorizedAmount) {
+      const fmt = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
+      return {
+        tone: "ok",
+        title: "The payment was split",
+        body: `${fmt(p.capturedAmount)} went to the merchant and ${fmt(p.authorizedAmount - p.capturedAmount)} back to your wallet.`,
+        to: "split",
+      };
+    }
     switch (status.outcome) {
       case "released-early":
-        return { tone: "ok", title: "You paid the shop", body: `${amount} went to the shop when you released it.`, to: "shop" };
+        return { tone: "ok", title: "You paid the merchant", body: `${amount} went to the merchant when you released it.`, to: "shop" };
       case "captured":
         return {
           tone: "ok",
-          title: "The shop was paid",
-          body: `${amount} went to the shop after the window closed.`,
+          title: "The merchant was paid",
+          body: `${amount} went to the merchant after the window closed.`,
           to: "shop",
         };
       case "refunded":
-        return { tone: "ok", title: "The shop refunded you", body: `${amount} went back to your wallet.`, to: "buyer" };
+        return { tone: "ok", title: "The merchant refunded you", body: `${amount} went back to your wallet.`, to: "buyer" };
       case "ruled": {
         const ruling = status.dispute?.ruling;
         if (ruling === 1n)
@@ -227,21 +239,21 @@ export function payoutOf(status: KlerosX402PaymentStatus | undefined, local: Loc
             to: "buyer",
           };
         if (ruling === 2n)
-          return { tone: "info", title: "The court sided with the shop", body: `${amount} went to the shop.`, to: "shop" };
+          return { tone: "info", title: "The court sided with the merchant", body: `${amount} went to the merchant.`, to: "shop" };
         return {
           tone: "info",
           title: "The court refused to decide",
-          body: `When the court refuses to arbitrate, this escrow pays the shop: ${amount} went to the shop.`,
+          body: `When the court refuses to arbitrate, this escrow pays the merchant: ${amount} went to the merchant.`,
           to: "shop",
         };
       }
       default:
         return p?.status === "Voided"
           ? { tone: "ok", title: "Refunded", body: `${amount} went back to your wallet.`, to: "buyer" }
-          : { tone: "ok", title: "The shop was paid", body: `${amount} went to the shop.`, to: "shop" };
+          : { tone: "ok", title: "The merchant was paid", body: `${amount} went to the merchant.`, to: "shop" };
     }
   }
   if (local?.kind === "released")
-    return { tone: "ok", title: "You paid the shop", body: `${amount} goes to the shop with your release.`, to: "shop" };
+    return { tone: "ok", title: "You paid the merchant", body: `${amount} goes to the merchant with your release.`, to: "shop" };
   return { tone: "info", title: "Not settled yet", body: "The payment is still in escrow.", to: "pending" };
 }

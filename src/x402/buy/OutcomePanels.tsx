@@ -38,7 +38,7 @@ export function loopSubs(o: {
     o.jurors !== null ? `${o.jurors} jurors vote` : "jurors vote",
     "from the court",
     "at the escrow",
-    "to you or the shop",
+    "to you or the merchant",
   ];
 }
 
@@ -139,11 +139,11 @@ export function trailOf(status: KlerosX402PaymentStatus | undefined): TrailStep[
   const out: TrailStep[] = [{ text: "Paid into escrow", where: "Arc" }];
   const d = status?.dispute;
   if (status?.outcome === "released-early") out.push({ text: "Released by you", where: "Arc" });
-  else if (status?.outcome === "refunded") out.push({ text: "Refunded by the shop", where: "Arc" });
+  else if (status?.outcome === "refunded") out.push({ text: "Refunded by the merchant", where: "Arc" });
   else if (d && status?.outcome === "ruled") {
     out.push({ text: "Disputed", where: "Arc" });
     if (d.caseNumber !== undefined) out.push({ text: `Case ${d.caseNumber} opened`, where: "Arbitrum" });
-    const ruled = d.ruling === 1n ? "Jurors ruled: refund" : d.ruling === 2n ? "Jurors ruled: pay the shop" : undefined;
+    const ruled = d.ruling === 1n ? "Jurors ruled: refund" : d.ruling === 2n ? "Jurors ruled: pay the merchant" : undefined;
     out.push({ text: ruled ?? "Court refused to decide", where: "Arbitrum" });
     out.push({ text: "Ruling back", where: "Arc" });
   } else if (status?.stage === "window-closed" || status?.outcome === "captured") {
@@ -163,17 +163,19 @@ export const PayoutPanel: React.FC<{
   const d = status?.dispute;
   const disputed = !!d || local?.kind === "disputed";
   const trail = trailOf(status);
-  // money has moved only once the chain says settled; a closed window waits for the shop to collect
+  // money has moved only once the chain says settled; a closed window waits for the merchant to collect
   const settled = status?.stage === "settled";
   const final = !settled
     ? status?.stage === "window-closed"
-      ? "Waiting for the shop to collect"
+      ? "Waiting for the merchant to collect"
       : "Still in escrow"
     : payout.to === "buyer"
       ? `${amount} to you`
       : payout.to === "shop"
-        ? `${amount} to the shop`
-        : "Still in escrow";
+        ? `${amount} to the merchant`
+        : payout.to === "split"
+          ? "Part to each side"
+          : "Still in escrow";
   return (
     <>
       <Result $tone={payout.tone === "ok" ? "ok" : undefined} aria-labelledby="payout-h" data-testid="payout-panel">

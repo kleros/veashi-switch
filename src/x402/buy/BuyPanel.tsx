@@ -19,9 +19,9 @@ export type Load<T> = { state: "loading" } | { state: "error"; message: string }
 export type BuyPhase = "idle" | "price" | "sign" | "paying" | "saving";
 
 const PHASE_ROWS: { key: BuyPhase; text: string }[] = [
-  { key: "price", text: "Reading the shop's price" },
+  { key: "price", text: "Reading the merchant's price" },
   { key: "sign", text: "Confirm the signature in your wallet" },
-  { key: "paying", text: "The shop sends your payment to Arc and the file to you" },
+  { key: "paying", text: "The merchant sends your payment to Arc and the file to you" },
   { key: "saving", text: "Checking the file" },
 ];
 
@@ -61,14 +61,14 @@ export const BuyPanel: React.FC<{
         : funds === "empty"
           ? `Your wallet needs at least ${usdc(price)}. Get test USDC from the faucet first.`
           : offer.state !== "ready"
-            ? "The shop's offer has not loaded."
+            ? "The merchant's offer has not loaded."
             : null;
   return (
     <Section aria-labelledby="buy-h" data-testid="buy-panel">
       <header>
         <div>
           <h2 id="buy-h">Buy</h2>
-          <p>One picture from the demo shop. The shop sends the wrong file now and then, on purpose, so you can dispute.</p>
+          <p>One picture from the demo merchant. The merchant sends the wrong file now and then, on purpose, so you can dispute.</p>
         </div>
         <Testnet>
           <b>Public testnets only</b>
@@ -97,7 +97,7 @@ export const BuyPanel: React.FC<{
               </span>
             </p>
           ) : offer.state === "loading" ? (
-            <Loader label="Reading the shop's offer…" />
+            <Loader label="Reading the merchant's offer…" />
           ) : null}
         </div>
         <Facts $min={180} className="terms" data-testid="terms">
@@ -127,7 +127,7 @@ export const BuyPanel: React.FC<{
       </Offer>
 
       {offer.state === "error" && (
-        <Callout tone="err" title="The shop's offer did not load" data-testid="offer-error">
+        <Callout tone="err" title="The merchant's offer did not load" data-testid="offer-error">
           <p>{offer.message}</p>
           <p style={{ marginTop: 8 }}>
             <LibButton small variant="secondary" type="button" text="Try again" onClick={onRetryOffer} />
@@ -260,7 +260,7 @@ export const BuyPanel: React.FC<{
           ) : (
             <p data-testid="buy-explainer">
               Your wallet asks for one signature, free and with no gas. It lets the Kleros escrow take {usdc(price)} from
-              your wallet for this picture. The shop's server puts it on Arc and pays the gas.
+              your wallet for this picture. The merchant's server puts it on Arc and pays the gas.
             </p>
           )}
           {error && (

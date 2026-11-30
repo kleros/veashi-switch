@@ -1,4 +1,4 @@
-// The demo shop the buy flow talks to: lane 4's Netlify functions on this site. The offer is read before buying, so
+// The demo merchant the buy flow talks to: lane 4's Netlify functions on this site. The offer is read before buying, so
 // the page shows the price and the file's SHA-256 first, and refuses an offer into anything but our escrow operator.
 import { getAddress, isAddress, isAddressEqual, type Address } from "viem";
 import { X402 } from "../config";
@@ -46,14 +46,14 @@ export function parseOffer(json: unknown): ShopOffer {
   const operator = typeof o.operator === "string" && isAddress(o.operator) ? getAddress(o.operator) : null;
   const network = typeof o.network === "string" ? o.network : "";
   if (!/^[0-9a-f]{64}$/.test(sha256) || priceUnits === null || !payTo || !operator)
-    throw new ShopError(`The shop's offer is incomplete.\n${JSON.stringify(json)}`);
+    throw new ShopError(`The merchant's offer is incomplete.\n${JSON.stringify(json)}`);
   if (network !== X402.network || !isAddressEqual(operator, X402.operator))
     throw new ShopError(
-      "The shop's offer is not paid into the Kleros escrow this page uses.\n" +
+      "The merchant's offer is not paid into the Kleros escrow this page uses.\n" +
         `Offer: ${network} ${operator}; page: ${X402.network} ${X402.operator}.`,
     );
   if (priceUnits > X402.priceUnits)
-    throw new ShopError(`The shop asks more than this page pays for one picture.\nOffer: ${priceUnits} units.`);
+    throw new ShopError(`The merchant asks more than this page pays for one picture.\nOffer: ${priceUnits} units.`);
   return { sha256, priceUnits, payTo, operator, network };
 }
 
@@ -63,15 +63,15 @@ export async function fetchOffer(fetchFn: typeof fetch = fetch, origin?: string)
   try {
     response = await fetchFn(shopUrl(SHOP_PATHS.offer, origin));
   } catch (e) {
-    throw new ShopError(`The demo shop does not answer. Check your connection and try again.\n${String(e)}`);
+    throw new ShopError(`The demo merchant does not answer. Check your connection and try again.\n${String(e)}`);
   }
   if (!response.ok)
-    throw new ShopError(`The demo shop does not answer right now.\nThe offer returned status ${response.status}.`);
+    throw new ShopError(`The demo merchant does not answer right now.\nThe offer returned status ${response.status}.`);
   let json: unknown;
   try {
     json = await response.json();
   } catch {
-    throw new ShopError("The demo shop sent an offer this page cannot read.");
+    throw new ShopError("The demo merchant sent an offer this page cannot read.");
   }
   return parseOffer(json);
 }

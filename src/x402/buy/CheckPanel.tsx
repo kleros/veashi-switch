@@ -1,5 +1,5 @@
 // Step 2: what was promised next to what arrived, the hash verdict, and the buyer's two moves while the window is
-// open: release (pay the shop now) or dispute (pin the files, pay the court fee, send the case). Each move says what
+// open: release (pay the merchant now) or dispute (pin the files, pay the court fee, send the case). Each move says what
 // the wallet will ask before it opens, then shows its phases, and stays on screen after it finished.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
@@ -88,7 +88,7 @@ export const CheckPanel: React.FC<{
   check: FileCheck | null;
   /** The SHA-256 the agreement (or the offer) names, also when no file arrived. */
   offeredSha: string | null;
-  /** True when the shop answered the payment without a file. */
+  /** True when the merchant answered the payment without a file. */
   noFile: boolean;
   offered: Offered;
   terms: DisputeTerms | null;
@@ -124,13 +124,13 @@ export const CheckPanel: React.FC<{
   const fee = terms ? nativeUsdc(terms.arbitrationCost) : "the court fee";
   const promisedIsOurs = offeredSha === X402.offeredSha256;
   const verdict = check?.verdict;
-  const named = check?.source === "offer" ? "shop's offer" : "agreement";
+  const named = check?.source === "offer" ? "merchant's offer" : "agreement";
   const disputeFirst = verdict === "wrong";
   const cannotPayFee = offered.dispute && funds !== "enough" && funds !== "unknown";
   const showMoves = offered.open || move.kind !== "idle";
   const kb = useMemo(() => (delivered ? `${Math.max(1, Math.round(delivered.file.length / 1024))} KB` : ""), [delivered]);
   // The release button says what it does, and claims the file is right only when the hash check says so.
-  const releaseText = verdict === "right" ? "It's right, pay the shop" : verdict === "wrong" ? "Pay the shop anyway" : "Release the payment to the shop";
+  const releaseText = verdict === "right" ? "It's right, pay the merchant" : verdict === "wrong" ? "Pay the merchant anyway" : "Release the payment to the merchant";
   const moved = move.kind !== "idle" && !!move.done;
   // When a move starts its buttons go: focus moves to the phases, which say what the wallet and the chain do now.
   const phasesRef = useRef<HTMLDivElement>(null);
@@ -168,8 +168,8 @@ export const CheckPanel: React.FC<{
           <h2 id="check-h">Check the file</h2>
           <p>
             {offered.open && !moved
-              ? `${amount} is in escrow on Arc. If you do nothing, the shop can collect it once the window closes.`
-              : "What the agreement promised, next to the file the shop sent."}
+              ? `${amount} is in escrow on Arc. If you do nothing, the merchant can collect it once the window closes.`
+              : "What the agreement promised, next to the file the merchant sent."}
           </p>
         </div>
       </header>
@@ -204,7 +204,7 @@ export const CheckPanel: React.FC<{
             ) : (
               <span className="none">
                 {noFile
-                  ? "The shop sent no file for this payment."
+                  ? "The merchant sent no file for this payment."
                   : delivered
                     ? "The file is not a picture this page can show."
                     : "This browser has no file for this payment."}
@@ -233,9 +233,9 @@ export const CheckPanel: React.FC<{
         <Callout tone="err" title={`The file's SHA-256 does not match the one in the ${named}`} data-testid="verdict">
           <p>
             {offered.open
-              ? "The shop sent a different file. You can dispute: jurors compare the file you got with the hash in " +
+              ? "The merchant sent a different file. You can dispute: jurors compare the file you got with the hash in " +
                 `the ${named}.`
-              : `The shop sent a different file than the ${named} names.`}
+              : `The merchant sent a different file than the ${named} names.`}
           </p>
         </Callout>
       )}
@@ -244,7 +244,7 @@ export const CheckPanel: React.FC<{
           <p>
             {offered.open
               ? `Its SHA-256 is the one the ${named} names. ` +
-                "Pay the shop now, or wait: the shop can collect it once the window closes."
+                "Pay the merchant now, or wait: the merchant can collect it once the window closes."
               : `Its SHA-256 is the one the ${named} names.`}
           </p>
         </Callout>
@@ -261,7 +261,7 @@ export const CheckPanel: React.FC<{
             <>
               <div className="text">
                 <p data-testid="moves-explainer">
-                  <b>Pay the shop:</b> one transaction on Arc releases the {amount} to the shop now. Gas is a fraction of a
+                  <b>Pay the merchant:</b> one transaction on Arc releases the {amount} to the merchant now. Gas is a fraction of a
                   cent, paid in USDC.
                 </p>
                 <p style={{ marginTop: 8 }}>

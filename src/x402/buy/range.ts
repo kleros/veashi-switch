@@ -2,7 +2,7 @@
 // block, and the case lookup on Arbitrum from the HomeGateway's: on 1 Dec 2026 that was one eth_getLogs on Arc (about
 // two blocks a second, 10,000 blocks a call, so one more call every 83 minutes) and about 100 on Arbitrum Sepolia (13 s
 // before the page could say anything). For a payment this browser signed, the signature's time bounds every event:
-// klerosX402Fetch signs with `preApprovalExpiry` at most 300 s ahead (its buyer limit), and the shop authorizes after
+// klerosX402Fetch signs with `preApprovalExpiry` at most 300 s ahead (its buyer limit), and the merchant authorizes after
 // the signature, so all the payment's events, and its case on Arbitrum, come after `preApprovalExpiry - 300`. Reads start
 // at a block no later than a margin before that, found from the chain's pace and checked against the block's own time.
 

@@ -1,6 +1,6 @@
-// Buy the picture: GET it through the SDK's `klerosX402Fetch`, which answers the shop's 402 by signing an x402
+// Buy the picture: GET it through the SDK's `klerosX402Fetch`, which answers the merchant's 402 by signing an x402
 // auth-capture payment into the Kleros escrow (the agreement hash as salt) and asks again with the payment attached.
-// The facilitator behind the shop authorizes it on Arc and pays the gas; the buyer only signs.
+// The facilitator behind the merchant authorizes it on Arc and pays the gas; the buyer only signs.
 import { isAddress, isAddressEqual, type Address, type Hex } from "viem";
 import type { ClientEvmSigner } from "@x402/evm";
 import { decodePaymentRequiredHeader } from "@x402/core/http";
@@ -70,7 +70,7 @@ export function checkQuote(response: Response, offer: ShownOffer): void {
   try {
     required = decodePaymentRequiredHeader(header);
   } catch {
-    throw new ShopError("The shop's payment request cannot be read. Nothing was signed.");
+    throw new ShopError("The merchant's payment request cannot be read. Nothing was signed.");
   }
   const ours = (required.accepts ?? []).filter((r) => r.scheme === "auth-capture" && r.network === X402.network);
   const same = (r: (typeof ours)[number]) =>
@@ -82,14 +82,14 @@ export function checkQuote(response: Response, offer: ShownOffer): void {
     r.asset.toLowerCase() === X402.usdc.toLowerCase();
   if (ours.length === 0 || !ours.every(same)) {
     throw new ShopError(
-      "The shop's payment request is not the offer shown on this page: another price, merchant or token. " +
+      "The merchant's payment request is not the offer shown on this page: another price, merchant or token. " +
         "Nothing was signed; reload the page to see the current offer.",
     );
   }
   const description = required.resource?.description ?? "";
   if (!description.toLowerCase().includes(offer.sha256.toLowerCase())) {
     throw new ShopError(
-      "The shop's payment request does not name the picture shown on this page. Nothing was signed; reload the page.",
+      "The merchant's payment request does not name the picture shown on this page. Nothing was signed; reload the page.",
     );
   }
 }
@@ -138,13 +138,13 @@ export async function buyPicture({ signer, store, url, fetch: fetchFn = fetch, o
     response = await paidFetch(url);
   } catch (e) {
     if (paymentHash) {
-      // Signed and sent, but the answer never came (network): the shop may still have taken the payment.
+      // Signed and sent, but the answer never came (network): the merchant may still have taken the payment.
       return { paymentHash, status: 0, receipt: await receiptOf(store, paymentHash) };
     }
     throw e;
   }
   if (!paymentHash) {
-    throw new ShopError(`The shop answered without asking for a payment.\nStatus ${response.status} from ${url}.`);
+    throw new ShopError(`The merchant answered without asking for a payment.\nStatus ${response.status} from ${url}.`);
   }
   const receipt = await receiptOf(store, paymentHash);
   const tx = receipt?.settlement?.transaction;

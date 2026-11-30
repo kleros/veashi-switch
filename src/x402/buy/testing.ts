@@ -1,5 +1,5 @@
 // Fakes for the buy flow's unit tests (never imported by the app): an EIP-1193 wallet that signs with a throwaway key
-// made per test, and the demo shop's 402 round trip as a fetch.
+// made per test, and the demo merchant's 402 round trip as a fetch.
 import { createWalletClient, custom, toHex, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymentResponseHeader } from "@x402/core/http";
@@ -62,7 +62,7 @@ export const SHOP_ORIGIN = "https://shop.test";
 export const PICTURE_URL = `${SHOP_ORIGIN}/.netlify/functions/x402-picture`;
 export const AUTHORIZE_TX = `0x${"ab".repeat(32)}` as Hex;
 
-/** The 402 the demo shop sends, as the live run of 1 Dec sent it, for `sha256` and the given changes to its offer. */
+/** The 402 the demo merchant sends, as the live run of 1 Dec sent it, for `sha256` and the given changes to its offer. */
 export function paymentRequired(
   sha256: string,
   accept: Record<string, unknown> = {},
@@ -116,7 +116,7 @@ export interface FakeShopOptions {
   dropPaid?: boolean;
 }
 
-/** The shop's picture endpoint as a fetch: 402 without a payment, the answer with one. Records the paid payloads. */
+/** The merchant's picture endpoint as a fetch: 402 without a payment, the answer with one. Records the paid payloads. */
 export function fakeShop({ required, deliver, dropPaid }: FakeShopOptions) {
   const requests: Request[] = [];
   const payments: PaymentPayload[] = [];

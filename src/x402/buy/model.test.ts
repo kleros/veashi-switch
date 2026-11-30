@@ -133,17 +133,17 @@ describe("loopProgress and caseLine", () => {
 describe("payoutOf", () => {
   const amount = "0.01 USDC";
   it.each([
-    ["captured", undefined, "The shop was paid", "shop"],
-    ["released-early", undefined, "You paid the shop", "shop"],
-    ["refunded", undefined, "The shop refunded you", "buyer"],
+    ["captured", undefined, "The merchant was paid", "shop"],
+    ["released-early", undefined, "You paid the merchant", "shop"],
+    ["refunded", undefined, "The merchant refunded you", "buyer"],
     ["ruled", 1n, "The court sided with you", "buyer"],
-    ["ruled", 2n, "The court sided with the shop", "shop"],
+    ["ruled", 2n, "The court sided with the merchant", "shop"],
     ["ruled", 0n, "The court refused to decide", "shop"],
   ] as const)("settled by %s (ruling %s): %s", (outcome, ruling, title, to) => {
     const s = status("settled", { outcome, ...(ruling !== undefined && dispute("executed", ruling)) }, "Captured");
     expect(payoutOf(s, null, amount)).toMatchObject({ title, to });
   });
-  it("tells the buyer the shop can collect once the window closed unchallenged", () => {
+  it("tells the buyer the merchant can collect once the window closed unchallenged", () => {
     expect(payoutOf(status("window-closed"), null, amount)).toMatchObject({ to: "shop", title: "The window closed without a dispute" });
   });
   it("words a settlement whose logs were not read from the payment's state", () => {
@@ -151,6 +151,6 @@ describe("payoutOf", () => {
     expect(payoutOf(status("settled", {}, "Captured"), null, amount).to).toBe("shop");
   });
   it("shows this browser's release before the chain read does", () => {
-    expect(payoutOf(status("window-open"), { kind: "released", hash: HASH }, amount).title).toBe("You paid the shop");
+    expect(payoutOf(status("window-open"), { kind: "released", hash: HASH }, amount).title).toBe("You paid the merchant");
   });
 });

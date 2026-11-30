@@ -1,6 +1,6 @@
 // What buying and disputing cost, read live: the operator's dispute window and arbitrator extra data, and the
 // ForeignGateway's arbitration cost for it (paid in native USDC with the dispute, 18 decimals), plus the visitor's
-// balance. Nothing here is a sample: every number on the buy page comes from these reads or the shop's offer.
+// balance. Nothing here is a sample: every number on the buy page comes from these reads or the merchant's offer.
 import { decodeAbiParameters, parseAbi, type Address } from "viem";
 import { arcClient } from "../clients";
 import { X402 } from "../config";

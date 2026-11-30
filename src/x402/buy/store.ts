@@ -1,5 +1,5 @@
 // What this browser keeps per payment, for a dispute later: the agreement bytes (whose keccak256 is the payment's
-// salt), the receipt, and the file the shop sent. Only this flow's dispute step reads it; the other pages read the
+// salt), the receipt, and the file the merchant sent. Only this flow's dispute step reads it; the other pages read the
 // chain. IndexedDB in a browser; the memory store when IndexedDB is unavailable (the files then last for this page).
 import type { Hex } from "viem";
 import type { KlerosX402PaymentStore, KlerosX402Receipt } from "kleros-x402-sdk";

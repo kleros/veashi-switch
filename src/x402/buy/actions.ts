@@ -1,5 +1,5 @@
 // The buyer's two moves while the dispute window is open, through the SDK's gateway client: release the payment to
-// the shop (`payerAccept`), or dispute it (`dispute`: pin the agreement with the received file, pay the arbitration
+// the merchant (`payerAccept`), or dispute it (`dispute`: pin the agreement with the received file, pay the arbitration
 // cost in native USDC, open the case). Both report phases, so the page always says what the wallet is about to do.
 import { isAddressEqual, parseAbi, parseEventLogs, type Hex, type TransactionReceipt } from "viem";
 import { klerosX402GatewayClient, type FolderPinner, type GatewayDisputeArgs } from "kleros-x402-sdk";
@@ -71,7 +71,7 @@ export interface Mined {
 const payerAcceptedAbi = parseAbi(["event PayerAccepted(bytes32 indexed _paymentHash, uint120 _amount)"]);
 
 /**
- * payerAccept: the escrow pays the shop now. Resolves with the mined transaction once the operator logged the release
+ * payerAccept: the escrow pays the merchant now. Resolves with the mined transaction once the operator logged the release
  * of this payment. A reverted transaction throws, and so does one that released nothing: viem's wait follows a
  * replaced transaction, and a wallet's "speed up" or "cancel" can mine another one in its place.
  */

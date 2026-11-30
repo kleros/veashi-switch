@@ -35,7 +35,7 @@ import { firstLine, isWalletRefusal } from "../buy/walletErrors";
 
 // Buy a test picture: the guided flow of the x402 demo (design boards R2-Buy-step1, C2-C4). Step 1 buys; then the
 // page is about one payment, `?payment=<hash>`, so a reload or a shared link comes back to it: check the file, release
-// or dispute, follow the court, see the payout. Every figure is read live from the shop's offer, Arc or Arbitrum.
+// or dispute, follow the court, see the payout. Every figure is read live from the merchant's offer, Arc or Arbitrum.
 
 /** One store per page load: IndexedDB, or memory when the browser refuses it (then a reload loses the files). */
 let storeOnce: Promise<BuyStore> | undefined;
@@ -120,11 +120,11 @@ function buyFailure(e: unknown): string {
   const line = firstLine(e);
   if (/no auth-capture payment/i.test(line))
     return (
-      "The shop's offer is not one this page pays: it must go into the Kleros escrow on Arc, in USDC, for at most " +
+      "The merchant's offer is not one this page pays: it must go into the Kleros escrow on Arc, in USDC, for at most " +
       "0.01 USDC. Nothing was signed."
     );
   if (/failed to fetch|network/i.test(line))
-    return "The demo shop does not answer. Check your connection and try again. Nothing was paid.";
+    return "The demo merchant does not answer. Check your connection and try again. Nothing was paid.";
   return `The purchase stopped: ${line}`;
 }
 
@@ -248,7 +248,7 @@ const BuyStep: React.FC<{
             <div>
               <h2 id="route-h">Where the money and the case go</h2>
               <p>
-                Without a dispute, the money stays in escrow and the shop can collect it once the window closes. With
+                Without a dispute, the money stays in escrow and the merchant can collect it once the window closes. With
                 one, the case makes this loop.
               </p>
             </div>
@@ -443,7 +443,7 @@ const PaymentFlow: React.FC<{
   const noFile = !!record?.agreement && !record.delivered && (record.receipt?.status ?? 0) !== 200;
   const offered = offeredMoves(status, left, wallet.address, wallet.onArc, hasFiles);
   if (offered.open && noFile && offered.reason?.startsWith("This browser does not hold"))
-    offered.reason = "The shop sent no file for this payment, so this page cannot open a dispute for it.";
+    offered.reason = "The merchant sent no file for this payment, so this page cannot open a dispute for it.";
   const step = stepOf(status, local);
   const payout = payoutOf(status, local, amount);
   const settled = status?.stage === "settled";
@@ -501,12 +501,12 @@ const PaymentFlow: React.FC<{
           </Callout>
         )}
         {record?.receipt && status && record.receipt.status !== 200 && status.stage !== "not-found" && (
-          <Callout tone="warn" title="The shop took the payment but sent no file" data-testid="no-file">
+          <Callout tone="warn" title="The merchant took the payment but sent no file" data-testid="no-file">
             <p>
-              Arc shows the payment in escrow, but the shop's answer was{" "}
-              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. The shop did not deliver.
+              Arc shows the payment in escrow, but the merchant's answer was{" "}
+              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. The merchant did not deliver.
               If you do nothing, it can collect the money once the window closes, and this page cannot open a dispute
-              without the file. Releasing pays the shop now.
+              without the file. Releasing pays the merchant now.
             </p>
           </Callout>
         )}
@@ -547,7 +547,7 @@ const PaymentFlow: React.FC<{
         )}
         {record?.receipt?.settlement?.transaction && (
           <p className="why" data-testid="authorize-tx">
-            The shop's server put your payment on Arc in <TxLink hash={record.receipt.settlement.transaction} />.
+            The merchant's server put your payment on Arc in <TxLink hash={record.receipt.settlement.transaction} />.
           </p>
         )}
       </Stack>
@@ -567,7 +567,7 @@ const StatusLine: React.FC<{ status?: KlerosX402PaymentStatus; left: number; loc
   if (local?.kind === "released" && s === "window-open")
     return (
       <Line className="ok" data-testid="status-line">
-        <Icon.check /> Released to the shop
+        <Icon.check /> Released to the merchant
       </Line>
     );
   if (local?.kind === "disputed" && s === "window-open")
@@ -586,7 +586,7 @@ const StatusLine: React.FC<{ status?: KlerosX402PaymentStatus; left: number; loc
     case "window-closed":
       return (
         <Line data-testid="status-line">
-          <Icon.info /> Window closed · the shop can collect
+          <Icon.info /> Window closed · the merchant can collect
         </Line>
       );
     case "in-court":
