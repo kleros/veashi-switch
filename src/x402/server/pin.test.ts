@@ -2,9 +2,9 @@ import { pinataFolderPinner, type FolderPinner } from "kleros-x402-sdk";
 import { hexToBigInt, keccak256, toHex, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_DELIVERED_BYTES, pinHandler, type PinConfig, type PinPayment } from "./pin";
+import { MAX_AGREEMENT_BYTES, MAX_BODY_CHARS, MAX_DELIVERED_BYTES, pinHandler, type PinConfig, type PinPayment } from "./pin";
 import { pinMessageFor } from "./pinMessage";
-import { CRACKED_BULB } from "./shop";
+import { CRACKED_BULB, LIT_BULB } from "./shop";
 
 const URL_ = "https://veashi-switch.test/.netlify/functions/x402-pin";
 const paymentHash = "0x085aa0d4832aaddef586093f766f733d1bbb53ecf5df749f5e6be0f102d39c2e" as Hex;
@@ -107,9 +107,36 @@ describe("the pin function", () => {
       ["a signer who is not the payer", async () => ({ request: post(await body({}, undefined, stranger)) }), 403, /Only the payer/],
       [
         "the payer's signature over other files",
-        async () => ({ request: post({ ...(await body()), delivered: { name: "delivered.png", file: b64(new Uint8Array([9])) } }) }),
+        async () => ({ request: post({ ...(await body()), delivered: { name: "delivered.png", file: b64(LIT_BULB) } }) }),
         403,
         /Only the payer/,
+      ],
+      [
+        "a delivered file the shop never sends",
+        async () => ({ request: post(await body({}, { agreement, delivered: new Uint8Array([9]) })) }),
+        422,
+        /not one this shop sends/,
+      ],
+      [
+        "the shop's picture under another extension",
+        async () => ({ request: post(await body({ delivered: { name: "page.html", file: b64(delivered) } })) }),
+        422,
+        /pinned as delivered.png/,
+      ],
+      [
+        "an agreement over 64,000 bytes",
+        async () => {
+          const big = new Uint8Array(MAX_AGREEMENT_BYTES + 1).fill(32);
+          return { request: post(await body({}, { agreement: big, delivered })) };
+        },
+        413,
+        /agreement file is larger/,
+      ],
+      [
+        "a body over the limit that does not state its length",
+        async () => ({ request: post(`{"pad":"${"a".repeat(MAX_BODY_CHARS)}"}`, { "Content-Type": "application/json" }) }),
+        413,
+        /too large/,
       ],
       [
         "a payment whose window closed by Arc's clock",
@@ -152,6 +179,24 @@ describe("the pin function", () => {
     const text = await response.text();
     expect(text).toMatch(/Pinning failed/);
     expect(text).not.toContain("test-jwt");
+  });
+
+  it("pins a payment's files once: a repeat answers the folder pinned before", async () => {
+    const { pin, pinFolder } = handler();
+    const request = await body();
+    expect(await (await pin(post(request))).json()).toEqual({ uri: "/ipfs/bafyfolder" });
+    expect(await (await pin(post(request))).json()).toEqual({ uri: "/ipfs/bafyfolder" });
+    expect(pinFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries again after a failed pin", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const pinFolder = vi.fn<FolderPinner>().mockRejectedValueOnce(new Error("pinata down")).mockResolvedValue("/ipfs/bafyagain");
+    const { pin } = handler({ pinFolder });
+    const request = await body();
+    expect((await pin(post(request))).status).toBe(502);
+    expect(await (await pin(post(request))).json()).toEqual({ uri: "/ipfs/bafyagain" });
+    expect(pinFolder).toHaveBeenCalledTimes(2);
   });
 
   it("checks the window against Arc's clock, not the server's", async () => {
