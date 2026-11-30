@@ -65,6 +65,8 @@ export interface RowRead {
   dispute?: KlerosX402DisputeProgress;
   /** The court progress of a disputed payment could not be read this time; `dispute` is the last good read, if any. */
   disputeError?: string;
+  /** The payment is read as in court and its court progress is being read now; `dispute` is the last good read, if any. */
+  disputePending?: boolean;
   error?: string;
   now: number; // the Arc block time the read compares the window with
   eventCount: number; // the row's events when read: a new event means a new read
@@ -247,6 +249,13 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         pill: "Disputed",
         feed: "Disputed. Its court progress could not be read; trying again",
         mine: "You disputed this payment. Its court progress could not be read; this page tries again in a moment.",
+      };
+    if (!d && read.disputePending)
+      return {
+        ...court,
+        pill: "Disputed",
+        feed: "Disputed. Reading its court progress…",
+        mine: "You disputed this payment. Reading its court progress…",
       };
     switch (d?.step) {
       case "creation-failed":

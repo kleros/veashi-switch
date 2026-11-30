@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Hex } from "viem";
 import type { KlerosX402DisputeProgress } from "kleros-x402-sdk";
-import { PAGE_BLOCKS, type PaymentRead } from "./feedModel";
+import { PAGE_BLOCKS, type PaymentRead, type RowRead } from "./feedModel";
 import { FEED_KEY, loadFeed, loadOlder, pagedEvents, refreshFeed, rowsOf, toFeedEvents, type FeedDeps, type OperatorLog } from "./feedSource";
 
 const H = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex;
@@ -18,7 +18,7 @@ const authorized = (hash: Hex, block: bigint, logIndex = 0): OperatorLog => ({
 
 /** A fake Arc: its logs, its payments, and a record of every eth_getLogs range and dispute read asked for. */
 function fakeArc(opts: { head: bigint; logs?: OperatorLog[]; payments?: Record<string, PaymentRead["status"]>; refuse?: boolean }) {
-  const calls = { getLogs: [] as { from: bigint; to: bigint }[], payment: [] as Hex[], dispute: [] as { hash: Hex; from: bigint; at: number }[] };
+  const calls = { getLogs: [] as { from: bigint; to: bigint }[], payment: [] as Hex[], dispute: [] as { hash: Hex; from: bigint | undefined; at: number }[] };
   let head = opts.head;
   let logs = opts.logs ?? [];
   let clock = 0;
@@ -125,7 +125,7 @@ describe("feed source: seeds, states and errors", () => {
     expect(Object.keys(data.reads).sort()).toEqual([H(7), H(8)]);
   });
 
-  it("reads the court progress only of payments in dispute, from their first event (else page 0's start), the oldest alone first", async () => {
+  it("reads the court progress only of payments in dispute, from their first event (a seed: from where it starts), the oldest alone first", async () => {
     const head = DEPLOY + 1_000_000n;
     const arc = fakeArc({
       head,
@@ -135,10 +135,23 @@ describe("feed source: seeds, states and errors", () => {
     const data = await loadFeed(arc.deps, cfg([H(4)]));
     const calls = arc.calls.dispute;
     expect(calls.map((d) => d.hash)).toEqual([H(4), H(3), H(1)]); // oldest start first: the seed with no event read
-    expect(calls.map((d) => d.from)).toEqual([data.newestFrom, head - 3n, head - 1n]);
-    expect(calls.every((d) => d.from >= data.newestFrom)).toBe(true); // never from the deploy block
+    // The seed has no event read: the source finds where it starts (undefined here); the others start at their event.
+    expect(calls.map((d) => d.from)).toEqual([undefined, head - 3n, head - 1n]);
+    expect(calls.every((d) => d.from === undefined || d.from >= data.newestFrom)).toBe(true); // never from the deploy block
     expect(data.reads[H(1)].dispute?.caseNumber).toBe(221n);
     expect(data.reads[H(2)].dispute).toBeUndefined();
+  });
+
+  it("a row in court is pending until its court progress is read, so the feed never shows a made-up stage", async () => {
+    const head = DEPLOY + 1_000_000n;
+    const arc = fakeArc({ head, logs: [authorized(H(1), head - 1n)], payments: { [H(1)]: "Disputed" } });
+    const seen: (RowRead | undefined)[] = [];
+    const data = await loadFeed(arc.deps, cfg([]), (partial) => seen.push(partial.reads[H(1)]));
+    const first = seen.find((r) => r?.payment);
+    expect(first).toMatchObject({ disputePending: true });
+    expect(first?.dispute).toBeUndefined();
+    expect(data.reads[H(1)].disputePending).toBeUndefined();
+    expect(data.reads[H(1)].dispute?.caseNumber).toBe(221n);
   });
 
   it("the first dispute read finishes before the others start", async () => {

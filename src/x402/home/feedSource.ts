@@ -26,8 +26,12 @@ export interface FeedDeps {
   /** The operator's payment events in [from, to]. `key` names a read that is polled: later reads of it read only new blocks. */
   events(from: bigint, to: bigint, key?: string): Promise<FeedEvent[]>;
   payment(hash: Hex): Promise<PaymentRead>;
-  /** A payment in court: where its dispute is. Its log reads start at `fromBlock`, never at the deploy block. */
-  dispute(hash: Hex, fromBlock: bigint): Promise<KlerosX402DisputeProgress | undefined>;
+  /**
+   * A payment in court: where its dispute is. Its log reads start at `fromBlock`, the payment's first event read, never
+   * at the deploy block; with none (a seed whose events are older than the loaded pages), at where the payment itself
+   * starts on each chain.
+   */
+  dispute(hash: Hex, fromBlock: bigint | undefined): Promise<KlerosX402DisputeProgress | undefined>;
 }
 
 export interface FeedConfig {
@@ -70,8 +74,9 @@ async function mapLimit<T, R>(items: T[], limit: number, f: (t: T) => Promise<R>
 
 /**
  * Reads the rows that need it: the payment of each, then, for those in court, the dispute's progress. A dispute's log
- * reads start at the payment's first event read, or at `fromBlock` (page 0's start) when none was. The oldest goes
- * alone, so the reader's log cache is filled once and the others read only what is new.
+ * reads start at the payment's first event read; a seed with none read starts where the payment itself starts. The
+ * oldest (a seed, else the earliest first event) goes alone, so the reader's log cache is filled once and the others
+ * read only what is new.
  */
 export async function readRows(
   deps: FeedDeps,
@@ -87,7 +92,10 @@ export async function readRows(
   await mapLimit(todo, 6, async (row) => {
     try {
       const payment = await deps.payment(row.hash);
-      reads[row.hash] = { payment, now, eventCount: row.events.length };
+      // In court: keep the last good progress, if any, until the new one is read; never a made-up stage meanwhile.
+      reads[row.hash] = isInDispute(payment)
+        ? { payment, now, eventCount: row.events.length, dispute: prev[row.hash]?.dispute, disputePending: true }
+        : { payment, now, eventCount: row.events.length };
     } catch (e) {
       reads[row.hash] = { error: message(e), now, eventCount: row.events.length };
     }
@@ -99,13 +107,16 @@ export async function readRows(
     .sort((a, b) => (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0));
   const readDispute = async (row: FeedRow) => {
     try {
-      const next: RowRead = { ...reads[row.hash], dispute: await deps.dispute(row.hash, startOf(row)) };
+      const next: RowRead = { ...reads[row.hash], dispute: await deps.dispute(row.hash, row.events[0]?.block) };
       delete next.disputeError;
+      delete next.disputePending;
       reads[row.hash] = next;
     } catch (e) {
       // The payment is read; its court progress is not. The row keeps the last good progress, or says it is unread,
       // and the next poll tries again.
-      reads[row.hash] = { ...reads[row.hash], dispute: prev[row.hash]?.dispute, disputeError: message(e) };
+      const failed: RowRead = { ...reads[row.hash], dispute: prev[row.hash]?.dispute, disputeError: message(e) };
+      delete failed.disputePending;
+      reads[row.hash] = failed;
     }
     onProgress?.(reads);
   };

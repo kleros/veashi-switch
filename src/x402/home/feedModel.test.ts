@@ -192,6 +192,15 @@ describe("state labels", () => {
     expect(kept.feed).toBe("In court: case 221");
   });
 
+  it("says a disputed payment's court progress is being read while it is, never a made-up step", () => {
+    const pending = rowState(row(), { ...read(pay("Disputed"), 1_000), disputePending: true });
+    expect(pending).toMatchObject({ key: "in-court", tone: "court", feed: "Disputed. Reading its court progress…" });
+    expect(pending.feed).not.toMatch(/on its way/);
+    // with an earlier good read, that read stands while the new one is read
+    const kept = rowState(row(), { ...read(pay("Disputed"), 1_000, { dispute: progress("ruled", 221n) }), disputePending: true });
+    expect(kept.feed).toMatch(/^The court ruled on case 221/);
+  });
+
   it("settled: who was paid comes from Captured or Voided, how from the events", () => {
     const s = (status: PaymentRead["status"], events: FeedEvent[]) => rowState(row(events), read(pay(status)));
     const ruled = (ruling: bigint) => [ev("RulingExecuted", H(1), 9, { ruling })];
