@@ -52,7 +52,7 @@ const twoRoutes = (): Json => ({
       scannerUrl: "",
       jurorGuide: ["GatewayLightbulb"],
       foreign: {
-        ...chain(5042002, "Arc Testnet", "https://rpc.testnet.arc.network", "https://explorer.testnet.arc.io"),
+        ...chain(5042002, "Arc Testnet", "https://rpc.testnet.arc.io", "https://explorer.testnet.arc.io"),
         nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
         logRange: 10000,
         fromBlock: 74009682,
@@ -105,7 +105,7 @@ describe("a config with several routes", () => {
       ["id with a slash", (j) => void (j.routes[1].id = "arc/x"), /routes\[1\]\.id/],
       ["missing id", (j) => void delete (j.routes[1] as { id?: string }).id, /routes\[1\]\.id" is missing/],
       ["a mainnet", (j) => void (j.routes[1].foreign.chainId = 5042), /routes\[1\]\.foreign\.chainId.*not a supported public testnet/],
-      ["http RPC", (j) => void (j.routes[1].foreign.rpcUrl = "http://rpc.testnet.arc.network"), /routes\[1\]\.foreign\.rpcUrl/],
+      ["http RPC", (j) => void (j.routes[1].foreign.rpcUrl = "http://rpc.testnet.arc.io"), /routes\[1\]\.foreign\.rpcUrl/],
       ["bad address", (j) => void ((j.routes[1].foreign.addresses as Record<string, string>).Yaru = "0x12"), /routes\[1\]\.foreign\.addresses\.Yaru/],
       ["the home chain set up twice", (j) => void (j.routes[1].home.rpcUrl = "https://other.example/rpc"), /routes\[1\]\.home.*differently.*rpcUrl/],
       ["a gas token that is not the chain's", (j) => void (j.routes[1].foreign.nativeCurrency = { name: "Ether", symbol: "ETH", decimals: 18 }), /nativeCurrency.*not the chain's gas token \(USDC, 18 decimals\)/],
@@ -143,7 +143,7 @@ describe("a config with several routes", () => {
     const arc = config.chains.find((c) => c.id === 5042002)!;
     expect(arc.nativeCurrency).toEqual({ name: "USDC", symbol: "USDC", decimals: 18 });
     expect(arc.blockExplorers?.default.url).toBe("https://explorer.testnet.arc.io");
-    expect(arc.rpcUrls.default.http).toEqual(["https://rpc.testnet.arc.network"]);
+    expect(arc.rpcUrls.default.http).toEqual(["https://rpc.testnet.arc.io"]);
     expect(arcTestnet.id).toBe(5042002);
     expect(config.connectors.map((c) => c.type)).toEqual(["injected"]);
   });
@@ -187,7 +187,7 @@ describe("RPC overrides from the build", () => {
     const vars = { VITE_VEASHI_FOREIGN_RPC: "https://key.example/base", VITE_VEASHI_HOME_RPC: "https://key.example/arb" };
     const net = parseNetworkEnv(applyRpcOverrides(twoRoutes(), vars));
     expect(net.routes[0].foreign.rpcUrl).toBe("https://key.example/base");
-    expect(net.routes[1].foreign.rpcUrl).toBe("https://rpc.testnet.arc.network");
+    expect(net.routes[1].foreign.rpcUrl).toBe("https://rpc.testnet.arc.io");
     expect(net.routes.map((r) => r.home.rpcUrl)).toEqual(["https://key.example/arb", "https://key.example/arb"]);
     const byId = parseNetworkEnv(applyRpcOverrides(twoRoutes(), { ...vars, VITE_VEASHI_RPC_5042002: "https://key.example/arc" }));
     expect(byId.routes[1].foreign.rpcUrl).toBe("https://key.example/arc");
@@ -285,7 +285,7 @@ function stubArcRpc() {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
       seen.push(request.url);
-      if (!request.url.startsWith("https://rpc.testnet.arc.network")) throw new Error(`unexpected RPC ${request.url}`);
+      if (!request.url.startsWith("https://rpc.testnet.arc.io")) throw new Error(`unexpected RPC ${request.url}`);
       const body = (await request.json()) as { id: number; method: string; params: [{ to: string; data: Hex }] };
       const reply = (one: typeof body) => {
         if (one.method === "eth_chainId") return { jsonrpc: "2.0", id: one.id, result: "0x4cef52" };
@@ -322,7 +322,7 @@ describe("the Arc route's quote and balance", () => {
       ["Axelar", "0.520"],
     ]);
     expect(shown.total).toBe("2.545 USDC");
-    expect(seen.every((u) => u.startsWith("https://rpc.testnet.arc.network"))).toBe(true);
+    expect(seen.every((u) => u.startsWith("https://rpc.testnet.arc.io"))).toBe(true);
   });
 
   it("reads the owner's gas-token balance on Arc", async () => {
