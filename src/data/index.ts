@@ -129,10 +129,20 @@ export function applyRpcOverrides(json: Record<string, unknown>, vars: Record<st
   };
 }
 
-/** The build's VITE_VEASHI_* variables (import.meta.env only has the ones the build was given). */
+/**
+ * The build's RPC override variables, each read by name: Vite inlines only the variables a build names, whereas reading
+ * the whole import.meta.env would put every VITE_ variable of the build's environment in the bundle (a dev-only URL,
+ * say). `VITE_VEASHI_RPC_<chainId>` is read for the chains config/testnet.json uses.
+ */
 function buildVars(): Record<string, string | undefined> {
-  const env = import.meta.env as unknown as Record<string, string | undefined>;
-  return Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith("VITE_VEASHI_")));
+  const env = import.meta.env;
+  return {
+    VITE_VEASHI_FOREIGN_RPC: env.VITE_VEASHI_FOREIGN_RPC,
+    VITE_VEASHI_HOME_RPC: env.VITE_VEASHI_HOME_RPC,
+    VITE_VEASHI_RPC_84532: env.VITE_VEASHI_RPC_84532,
+    VITE_VEASHI_RPC_421614: env.VITE_VEASHI_RPC_421614,
+    VITE_VEASHI_RPC_5042002: env.VITE_VEASHI_RPC_5042002,
+  };
 }
 
 /** The testnet config bundled at build time (config/testnet.json), with optional RPC overrides from the build. */

@@ -58,6 +58,12 @@ export interface PictureShopConfig {
   log?: (line: string) => void;
 }
 
+/** The facilitator failed or refused: the page gets a fixed sentence, the server log gets x402's own message. */
+function facilitatorFailed(error: FacilitatorResponseError, sentence: string): Response {
+  console.error("x402-picture: the facilitator failed:", error.message);
+  return refuse(502, sentence);
+}
+
 /** x402's response instructions as a fetch Response. */
 function toResponse(instructions: HTTPResponseInstructions): Response {
   const { status, headers, body, isHtml } = instructions;
@@ -94,7 +100,7 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
     } catch (error) {
       initialized = undefined;
       const facilitatorError = getFacilitatorResponseError(error);
-      if (facilitatorError) return json({ error: facilitatorError.message }, 502);
+      if (facilitatorError) return facilitatorFailed(facilitatorError, "The shop's payment service could not start. Nothing was charged; try again in a moment.");
       console.error(error);
       return refuse(500, "The shop could not start. Nothing was charged.");
     }
@@ -104,7 +110,7 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
       // Unpaid: the 402 with the offer. Paid: verify, then `authorize` on Arc (the escrow flow settles before the handler).
       result = await httpServer.processHTTPRequest(context);
     } catch (error) {
-      if (error instanceof FacilitatorResponseError) return json({ error: error.message }, 502);
+      if (error instanceof FacilitatorResponseError) return facilitatorFailed(error, "The shop's payment service could not check the payment. Try again in a moment.");
       console.error(error);
       return refuse(500, "The payment could not be processed.");
     }
@@ -131,7 +137,7 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
       headers.set("Cache-Control", withPrivateCacheControl(headers.get("Cache-Control")));
       return new Response(new Uint8Array(picture), { status: 200, headers });
     } catch (error) {
-      if (error instanceof FacilitatorResponseError) return json({ error: error.message }, 502);
+      if (error instanceof FacilitatorResponseError) return facilitatorFailed(error, "The shop's payment service failed while putting the payment on Arc. Check the payment before you pay again.");
       console.error(error);
       return json({}, 402);
     }

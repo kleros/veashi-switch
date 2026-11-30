@@ -18,8 +18,9 @@ export function pictureShopFromEnv(env: Env): Handler {
   try {
     cheat = cheatModeFrom(env.X402_CHEAT);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return async () => refuse(500, `The shop is misconfigured: ${message}`);
+    // The setting's value goes to the server log only.
+    console.error(error instanceof Error ? error.message : String(error));
+    return async () => refuse(500, "The shop is misconfigured: X402_CHEAT takes random, always or never.");
   }
   const key = env.X402_FACILITATOR_KEY?.trim() || undefined;
   // The value is never echoed, not even in part.
