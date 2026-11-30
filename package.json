@@ -19,12 +19,15 @@
   "dependencies": {
     "@kleros/ui-components-library": "^2.20.0",
     "@tanstack/react-query": "^5.69.0",
+    "@x402/core": "2.32.0",
+    "@x402/evm": "2.32.0",
+    "kleros-x402-sdk": "file:./vendor/kleros-x402-sdk-0.1.0.tgz",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-is": "^18.3.1",
     "react-router-dom": "^6.28.0",
     "styled-components": "^5.3.3",
-    "viem": "^2.24.1",
+    "viem": "^2.58.8",
     "wagmi": "^2.14.15"
   },
   "devDependencies": {
