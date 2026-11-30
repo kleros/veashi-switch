@@ -27,6 +27,16 @@ const Head = styled(PageHead)`
   h1 .net {
     font-weight: 400;
     color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* On a phone the network gets its own line, without the separator, instead of a line that starts with "·" */
+  @media (max-width: 640px) {
+    h1 .net {
+      display: block;
+    }
+    h1 .sep {
+      display: none;
+    }
   }
   > button {
     flex: none;
@@ -201,11 +211,11 @@ export const X402PaymentPage: React.FC = () => {
         <h1>
           {hash ? (
             <>
-              Payment <span className="mono">{shortHash(hash)}</span> <span className="net">· Arc&nbsp;Testnet</span>
+              Payment <span className="mono">{shortHash(hash)}</span> <span className="net"><span className="sep">· </span>Arc Testnet</span>
             </>
           ) : preview !== null ? (
             <>
-              Payment preview <span className="net">· {preview}</span>
+              Payment preview <span className="net"><span className="sep">· </span>{preview}</span>
             </>
           ) : (
             "Find a payment"

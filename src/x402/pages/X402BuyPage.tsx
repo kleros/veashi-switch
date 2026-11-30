@@ -472,7 +472,9 @@ const PaymentFlow: React.FC<{
             <span className="mono" style={{ whiteSpace: "nowrap" }} title={paymentHash}>
               {shortHash(paymentHash)}
             </span>{" "}
-            <span style={{ whiteSpace: "nowrap" }}>· Arc Testnet</span>
+            <TitleNet>
+              <span className="sep">· </span>Arc Testnet
+            </TitleNet>
           </h1>
           <StatusLine status={status} left={left} local={local} loading={loading} />
         </div>
@@ -648,6 +650,17 @@ const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean; polling:
     </Callout>
   );
 };
+
+/** The network in the title: on a phone on its own line, without the separator, never a line that starts with "·". */
+const TitleNet = styled.span`
+  white-space: nowrap;
+  @media (max-width: 640px) {
+    display: block;
+    .sep {
+      display: none;
+    }
+  }
+`;
 
 const Stack = styled.div`
   display: grid;
