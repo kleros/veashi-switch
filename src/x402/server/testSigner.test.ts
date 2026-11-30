@@ -15,7 +15,15 @@ import { describe, expect, it, vi } from "vitest";
 import { arcTestnet } from "../clients";
 import { X402 } from "../config";
 import { pinMessage } from "./pinMessage";
-import { handleTestSignerCall, MAX_NATIVE_VALUE, RpcRefusal, testSignerHttpHandler, type TestSignerConfig } from "./testSigner";
+import {
+  handleTestSignerCall,
+  localHosts,
+  localOrigins,
+  MAX_NATIVE_VALUE,
+  RpcRefusal,
+  testSignerHttpHandler,
+  type TestSignerConfig,
+} from "./testSigner";
 
 const account = privateKeyToAccount(generatePrivateKey());
 const other = privateKeyToAccount(generatePrivateKey()).address;
@@ -26,7 +34,14 @@ function signer() {
   const forward = vi.fn(async (method: string) => (method === "eth_blockNumber" ? "0x10" : "0x0"));
   const sendTransaction = vi.fn(async () => `0x${"cd".repeat(32)}` as Hex);
   const log = vi.fn();
-  const config: TestSignerConfig = { account, forward, sendTransaction, log };
+  const config: TestSignerConfig = {
+    account,
+    forward,
+    sendTransaction,
+    log,
+    allowedOrigins: localOrigins(5331),
+    allowedHosts: localHosts(5333),
+  };
   const http = testSignerHttpHandler(config);
   // A wallet client over the HTTP handler, as the dev connector's provider makes the calls from a page.
   let id = 0;
@@ -52,6 +67,14 @@ function signer() {
 }
 
 /** The ERC-3009 authorization the SDK's buyer signs for an x402 payment into the escrow (buyer.ts createPayment). */
+const operatorCalls = parseAbi([
+  "function payerAccept(bytes32 _paymentHash)",
+  "function dispute(bytes32 _paymentHash, uint120 _disputedAmount, string _agreementURI) payable returns (uint256 disputeID)",
+  "function claimRefund(uint256 _disputeID)",
+  "function captureIfUnchallenged(bytes32 _paymentHash)",
+]);
+const erc20 = parseAbi(["function transfer(address to, uint256 value) returns (bool)"]);
+
 const authorization = (overrides: { message?: Record<string, unknown>; domain?: Record<string, unknown>; primaryType?: string } = {}) => ({
   domain: { name: "USDC", version: "2", chainId: X402.arcChainId, verifyingContract: X402.usdc, ...overrides.domain },
   types: { [overrides.primaryType ?? "ReceiveWithAuthorization"]: authorizationTypes.TransferWithAuthorization },
@@ -102,21 +125,28 @@ describe("the test signer allows", () => {
     expect(await recoverMessageAddress({ message, signature })).toBe(account.address);
   });
 
-  it("a transaction to the operator with the dispute fee, and one to USDC, sent on Arc", async () => {
+  it("the operator's dispute with the court fee, payerAccept and claimRefund, sent on Arc", async () => {
     const { wallet, sendTransaction } = signer();
-    const data = encodeFunctionData({ abi: parseAbi(["function payerAccept(bytes32)"]), args: [keccak256(toHex("p"))] });
-    const hash = await wallet.sendTransaction({ to: X402.operator, data, value: 2_545_000_000_000_000_000n, gas: 500_000n });
+    const dispute = encodeFunctionData({ abi: operatorCalls, functionName: "dispute", args: [keccak256(toHex("p")), 10_000n, "/ipfs/bafy"] });
+    const hash = await wallet.sendTransaction({ to: X402.operator, data: dispute, value: 2_545_000_000_000_000_000n, gas: 500_000n });
     expect(hash).toBe(`0x${"cd".repeat(32)}`);
-    expect(sendTransaction).toHaveBeenCalledWith({ to: X402.operator, data, value: 2_545_000_000_000_000_000n, gas: 500_000n });
-    await wallet.sendTransaction({ to: X402.usdc, data: "0x" });
-    expect(sendTransaction).toHaveBeenLastCalledWith({ to: X402.usdc, data: "0x" });
+    expect(sendTransaction).toHaveBeenCalledWith({ to: X402.operator, data: dispute, value: 2_545_000_000_000_000_000n, gas: 500_000n });
+    const accept = encodeFunctionData({ abi: operatorCalls, functionName: "payerAccept", args: [keccak256(toHex("p"))] });
+    await wallet.sendTransaction({ to: X402.operator, data: accept, gas: 100_000n });
+    expect(sendTransaction).toHaveBeenLastCalledWith({ to: X402.operator, data: accept, gas: 100_000n });
+    const claim = encodeFunctionData({ abi: operatorCalls, functionName: "claimRefund", args: [3n] });
+    await wallet.sendTransaction({ to: X402.operator, data: claim, gas: 100_000n });
+    expect(sendTransaction).toHaveBeenLastCalledWith({ to: X402.operator, data: claim, gas: 100_000n });
   });
 
-  it("reads, passed to Arc as they are", async () => {
+  it("reads, passed to Arc as they are, logs over at most 9,999 blocks", async () => {
     const { config, forward } = signer();
     expect(await handleTestSignerCall(config, "eth_blockNumber", [])).toBe("0x10");
     await handleTestSignerCall(config, "eth_call", [{ to: X402.operator, data: "0x" }, "latest"]);
     expect(forward).toHaveBeenLastCalledWith("eth_call", [{ to: X402.operator, data: "0x" }, "latest"]);
+    const logs = [{ address: X402.operator, fromBlock: "0x1", toBlock: toHex(9_999) }];
+    await handleTestSignerCall(config, "eth_getLogs", logs);
+    expect(forward).toHaveBeenLastCalledWith("eth_getLogs", logs);
   });
 });
 
@@ -130,6 +160,9 @@ describe("the test signer refuses", () => {
     ["another primary type", authorization({ primaryType: "TransferWithAuthorization" }), /only ERC-3009 ReceiveWithAuthorization/],
     ["another chain", authorization({ domain: { chainId: 1 } }), /only on Arc testnet/],
     ["another token", authorization({ domain: { verifyingContract: other } }), /USDC only/],
+    ["another domain name", authorization({ domain: { name: "USD Coin" } }), /USDC's own EIP-712 domain/],
+    ["another domain version", authorization({ domain: { version: "1" } }), /USDC's own EIP-712 domain/],
+    ["a domain with a salt", authorization({ domain: { salt: keccak256(toHex("s")) } }), /USDC's own EIP-712 domain/],
     ["an authorization from another account", authorization({ message: { from: other } }), /not from this account/],
     ["an authorization to anyone but the token collector", authorization({ message: { to: other } }), /token collector/],
     ["more than 3 USDC", authorization({ message: { value: 3_000_001n } }), /more than 3 USDC/],
@@ -155,11 +188,18 @@ describe("the test signer refuses", () => {
     for (const message of ["Sign in to example.com", `${pin}\nand send everything`, pin.replace("x402", "x403")]) {
       await refusedWith(wallet.signMessage({ message }), 4200, /only the x402 pin text/);
     }
+    // Bytes that decode to the pin text but are not it: a byte-order mark in front.
+    await refusedWith(wallet.signMessage({ message: { raw: `0xefbbbf${toHex(pin).slice(2)}` } }), 4200, /only the x402 pin text/);
   });
 
+  const payerAccept = encodeFunctionData({ abi: operatorCalls, functionName: "payerAccept", args: [keccak256(toHex("p"))] });
   it.each([
-    ["to anyone but the operator or USDC", { to: other }, /only to the x402 operator or USDC/],
-    ["more than 3 USDC of value", { to: X402.operator, value: MAX_NATIVE_VALUE + 1n }, /more than 3 USDC/],
+    ["to anyone but the operator", { to: other, data: payerAccept }, /only to the x402 operator/],
+    ["to USDC, even a transfer", { to: X402.usdc, data: encodeFunctionData({ abi: erc20, functionName: "transfer", args: [other, 1n] }) }, /only to the x402 operator/],
+    ["calling another operator function", { to: X402.operator, data: encodeFunctionData({ abi: operatorCalls, functionName: "captureIfUnchallenged", args: [keccak256(toHex("p"))] }) }, /only the operator's payerAccept, dispute and claimRefund/],
+    ["with no call data", { to: X402.operator }, /only the operator's payerAccept, dispute and claimRefund/],
+    ["with value on a call that takes none", { to: X402.operator, data: payerAccept, value: 1n }, /payerAccept takes no value/],
+    ["more than 3 USDC of value", { to: X402.operator, data: payerAccept, value: MAX_NATIVE_VALUE + 1n }, /more than 3 USDC/],
   ])("a transaction %s", async (_name, tx, reason) => {
     const { wallet, sendTransaction } = signer();
     await refusedWith(wallet.sendTransaction({ ...tx, gas: 100_000n } as Parameters<typeof wallet.sendTransaction>[0]), 4200, reason);
@@ -171,7 +211,7 @@ describe("the test signer refuses", () => {
     const call = (tx: Record<string, unknown>) => handleTestSignerCall(config, "eth_sendTransaction", [tx]);
     await refusedWith(call({ from: other, to: X402.operator }), 4200, /not from this account/);
     await refusedWith(call({ to: X402.operator, chainId: "0x1" }), 4200, /only on Arc testnet/);
-    await refusedWith(call({ data: "0x6080" }), 4200, /only to the x402 operator or USDC/);
+    await refusedWith(call({ data: "0x6080" }), 4200, /only to the x402 operator/);
     expect(sendTransaction).not.toHaveBeenCalled();
   });
 
@@ -182,6 +222,15 @@ describe("the test signer refuses", () => {
     for (const method of ["eth_sign", "eth_signTransaction", "eth_sendRawTransaction", "eth_signTypedData", "wallet_requestPermissions", "debug_x"]) {
       await refusedWith(handleTestSignerCall(config, method, []), 4200, /does not answer/);
     }
+    expect(forward).not.toHaveBeenCalled();
+  });
+
+  it("logs over more than 9,999 blocks, or by block tag", async () => {
+    const { config, forward } = signer();
+    const call = (filter: Record<string, unknown>) => handleTestSignerCall(config, "eth_getLogs", [filter]);
+    await refusedWith(call({ fromBlock: "0x1", toBlock: toHex(10_000) }), -32602, /at most 9,999 blocks/);
+    await refusedWith(call({ fromBlock: "earliest", toBlock: "latest" }), -32602, /must be a block number/);
+    await refusedWith(call({ address: X402.operator }), -32602, /must be a block number/);
     expect(forward).not.toHaveBeenCalled();
   });
 });
@@ -200,9 +249,15 @@ describe("the test signer's HTTP side", () => {
     expect((await fromScript.json()).result).toBe("0x4cef52");
   });
 
-  it("refuses other web pages, non-JSON posts and batches", async () => {
+  it("refuses other web pages, other dev servers on this machine, another host, non-JSON posts and batches", async () => {
     expect((await call({ headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, body: rpc })).status).toBe(403);
     expect((await call({ method: "OPTIONS", headers: { Origin: "http://127.0.0.1.evil.example" } })).status).toBe(403);
+    expect((await call({ method: "OPTIONS", headers: { Origin: "http://127.0.0.1:8189" } })).status).toBe(403);
+    expect((await call({ headers: { Origin: "http://localhost:4318", "Content-Type": "application/json" }, body: rpc })).status).toBe(403);
+    const rebound = await signer().http(
+      new Request("http://evil.example:5333/", { method: "POST", headers: { "Content-Type": "application/json" }, body: rpc }),
+    );
+    expect(rebound.status).toBe(403);
     expect((await call({ headers: { "Content-Type": "text/plain" }, body: rpc })).status).toBe(415);
     const batch = await call({ headers: { "Content-Type": "application/json" }, body: `[${rpc}]` });
     expect((await batch.json()).error.code).toBe(-32600);

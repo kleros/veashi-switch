@@ -8,10 +8,12 @@ import { privateKeyToAccount } from "viem/accounts";
 import { arcTestnet } from "../src/x402/clients";
 import { X402 } from "../src/x402/config";
 import { isPrivateKey } from "../src/x402/server/facilitator";
-import { testSignerHttpHandler } from "../src/x402/server/testSigner";
+import { localHosts, localOrigins, testSignerHttpHandler } from "../src/x402/server/testSigner";
 import { portFromEnv, serve } from "./x402-node-http";
 
 const port = portFromEnv("X402_TEST_SIGNER_PORT");
+// Only the demo's own page may call it: the Vite dev server on X402_APP_PORT (scripts/x402-dev.sh sets it).
+const appPort = portFromEnv("X402_APP_PORT");
 const key = process.env.X402_TEST_SIGNER_KEY?.trim() ?? "";
 if (!isPrivateKey(key)) {
   console.error("X402_TEST_SIGNER_KEY must be set to a 32-byte hex private key");
@@ -39,10 +41,12 @@ serve(
   port,
   testSignerHttpHandler({
     account,
+    allowedOrigins: localOrigins(appPort),
+    allowedHosts: localHosts(port),
     forward,
     sendTransaction: (tx): Promise<Hex> => wallet.sendTransaction(tx),
     log: (line) => console.log(`[x402-test-signer] ${line}`),
   }),
   "x402-test-signer",
 );
-console.log(`[x402-test-signer] account ${account.address} on Arc testnet (chain ${X402.arcChainId})`);
+console.log(`[x402-test-signer] account ${account.address} on Arc testnet (chain ${X402.arcChainId}), for the page on port ${appPort}`);

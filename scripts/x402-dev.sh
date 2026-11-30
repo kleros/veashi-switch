@@ -38,7 +38,8 @@ pids+=("$!")
 
 if [[ -n "${X402_TEST_SIGNER_PORT:-}" && -n "${X402_TEST_SIGNER_KEY:-}" ]]; then
   port_ok "$X402_TEST_SIGNER_PORT" || { log "X402_TEST_SIGNER_PORT is not a port"; exit 1; }
-  env -u X402_FACILITATOR_KEY -u PINATA_JWT node "$VITE_NODE" scripts/x402-test-signer.ts &
+  # It answers the app on X402_APP_PORT only.
+  X402_APP_PORT="$X402_APP_PORT" env -u X402_FACILITATOR_KEY -u PINATA_JWT node "$VITE_NODE" scripts/x402-test-signer.ts &
   pids+=("$!")
   export VITE_X402_TEST_SIGNER_URL="http://127.0.0.1:$X402_TEST_SIGNER_PORT"
   log "test wallet on $VITE_X402_TEST_SIGNER_URL (dev build only)"
