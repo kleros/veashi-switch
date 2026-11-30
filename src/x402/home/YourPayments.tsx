@@ -23,8 +23,9 @@ interface Props {
 export const YourPayments: React.FC<Props> = (props) => {
   const { feed, wallet } = props;
   const mine = feed.items.filter((i) => sameAddress(i.payer, wallet.address));
-  // Rows whose payer is not known yet (still loading, or unreadable): "no payments" would be a guess until they are.
-  const unknownPayer = feed.items.filter((i) => !i.payer);
+  // Rows whose payer is not known yet because they are still loading or could not be read: "no payments" would be a
+  // guess until they are. A row read in full with no payer (a seed hash Arc does not know) is nobody's payment.
+  const unknownPayer = feed.items.filter((i) => !i.payer && (i.state.key === "loading" || i.state.key === "unreadable"));
   const slow = useAfter(5_000);
   return (
     <Column aria-labelledby="mine-h" data-testid="your-payments">
