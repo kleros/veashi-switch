@@ -1,0 +1,371 @@
+// Reads one payment for the payment page. Two tiers:
+// - The stage: the SDK reader's `status`, alone. It decides every state the page shows.
+// - The links: the transactions behind each step, read best-effort from the same chains. A failed link read keeps the
+//   links read before and says so; it never changes the stage.
+// Reads start near the payment (its authorization block on Arc, the matching time on Arbitrum), not at the deploy
+// blocks, and keyed log pagers make every poll after the first read only the new blocks. Calls go one after another
+// on each chain: the public RPCs are shared with the other pages and rate-limit bursts.
+import { formatLog, isAddressEqual, parseEventLogs, toHex, type Address, type Hex, type Log } from "viem";
+import { logPager, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
+import { plainError } from "../../components/errors";
+import { arcClient, homeClient, x402Reader } from "../clients";
+import { X402 } from "../config";
+import { arcGatewayEventsAbi, caseIncomingAbi, foreignGatewayReadAbi, homeEventsAbi, operatorEventsAbi, topicsOf } from "./abi";
+import { blockAtOrBefore, chunks, type BlockInfo, type BlockSource } from "./blocks";
+import { noTxs, type DisputeTxs, type FollowRead, type PaymentTxs, type TxRef } from "./model";
+
+/** rpc.testnet.arc.io answers eth_getLogs over fewer than 10,000 blocks. */
+const ARC_RANGE = 9_999n;
+/** arbitrum-sepolia-rpc.publicnode.com refuses more than 50,000 blocks ("exceed maximum block range: 50000"). */
+const HOME_RANGE = 49_999n;
+/** The authorization is searched from this long before the payment's preApprovalExpiry (x402 gives 300 s). */
+const AUTH_LOOKBACK = 1_800n;
+/** The Arbitrum reads start this long before the authorization. */
+const HOME_MARGIN = 600n;
+
+const arcLogs = logPager(arcClient, { maxRange: ARC_RANGE });
+const homeLogs = logPager(homeClient, { maxRange: HOME_RANGE });
+const { foreignGateway, homeGateway, homeFromBlock: HOME_DEPLOY_BLOCK } = x402Reader.deployment;
+
+const OPERATOR_TOPICS = topicsOf(operatorEventsAbi);
+const AUTHORIZED_TOPIC = topicsOf(operatorEventsAbi.filter((e) => e.name === "PaymentAuthorized"))[0];
+const ARC_GATEWAY_TOPICS = topicsOf(arcGatewayEventsAbi);
+const HOME_TOPICS = [...topicsOf(homeEventsAbi), ...topicsOf(caseIncomingAbi)];
+
+type Topics = (Hex | Hex[] | null)[];
+interface RpcClient {
+  request(args: { method: "eth_getLogs"; params: [{ address: Address | Address[]; topics: Topics; fromBlock: Hex; toBlock: Hex }] }): Promise<unknown>;
+}
+
+/** One eth_getLogs with topic filters, the logs formatted for viem's decoders. */
+async function getLogs(client: RpcClient, address: Address | Address[], topics: Topics, from: bigint, to: bigint): Promise<Log[]> {
+  const raw = (await client.request({
+    method: "eth_getLogs",
+    params: [{ address, topics, fromBlock: toHex(from), toBlock: toHex(to) }],
+  })) as Parameters<typeof formatLog>[0][];
+  return raw.map((log) => formatLog(log));
+}
+
+const arcRpc = arcClient as unknown as RpcClient;
+const homeRpc = homeClient as unknown as RpcClient;
+const arcBlocks = arcClient as unknown as BlockSource;
+const homeBlocks = homeClient as unknown as BlockSource;
+
+async function blockInfo(client: BlockSource, blockNumber?: bigint): Promise<BlockInfo> {
+  const b = await client.getBlock(blockNumber === undefined ? undefined : { blockNumber });
+  if (b.number === null) throw new Error("The RPC gave a block without a number");
+  return { number: b.number, timestamp: b.timestamp };
+}
+
+/** A promise kept once it resolves; a failure is not kept, so the next call tries again. */
+function once<T>(f: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null;
+  return () =>
+    (p ??= f().catch((e) => {
+      p = null;
+      throw e;
+    }));
+}
+const arcFloor = once(() => blockInfo(arcBlocks, X402.operatorFromBlock));
+const homeFloor = once(() => blockInfo(homeBlocks, HOME_DEPLOY_BLOCK));
+
+const ref = (log: { transactionHash: Hex | null; blockNumber: bigint | null }): TxRef | undefined =>
+  log.transactionHash && log.blockNumber !== null ? { hash: log.transactionHash, block: log.blockNumber } : undefined;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Where a payment's reads start
+
+interface Anchor {
+  /** The authorization block, or the operator's deploy block if it was not found. */
+  fromBlock: bigint;
+  /** On Arbitrum: a block from before the authorization. */
+  homeFromBlock: bigint;
+  authorized?: TxRef;
+}
+const anchors = new Map<string, Anchor>();
+
+/**
+ * Finds the payment's PaymentAuthorized. The escrow takes an authorization only before the payment's
+ * preApprovalExpiry, which x402 sets a few minutes after signing, so one read over the blocks before it nearly always
+ * finds it; else every block since the deploy is read, newest first.
+ */
+async function anchorOf(hash: Hex, preApprovalExpiry: bigint): Promise<Anchor> {
+  const known = anchors.get(hash.toLowerCase());
+  if (known) return known;
+  const floor = await arcFloor();
+  const head = await blockInfo(arcBlocks);
+  const start = await blockAtOrBefore(arcBlocks, preApprovalExpiry - AUTH_LOOKBACK, { floor, head });
+  const find = async (from: bigint, to: bigint) => (await getLogs(arcRpc, X402.operator, [AUTHORIZED_TOPIC, hash], from, to))[0];
+  const end = start + ARC_RANGE - 1n < head.number ? start + ARC_RANGE - 1n : head.number;
+  let log = await find(start, end);
+  if (!log) {
+    const older = chunks(floor.number, start - 1n, ARC_RANGE).reverse();
+    const newer = chunks(end + 1n, head.number, ARC_RANGE);
+    for (const [from, to] of [...older, ...newer]) {
+      log = await find(from, to);
+      if (log) break;
+    }
+  }
+  const authorized = log && ref(log);
+  const anchor: Anchor = authorized
+    ? {
+        fromBlock: authorized.block,
+        homeFromBlock: await blockAtOrBefore(homeBlocks, (await blockInfo(arcBlocks, authorized.block)).timestamp - HOME_MARGIN, {
+          floor: await homeFloor(),
+        }),
+        authorized,
+      }
+    : { fromBlock: floor.number, homeFromBlock: HOME_DEPLOY_BLOCK };
+  anchors.set(hash.toLowerCase(), anchor);
+  return anchor;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What each dispute's transaction says once: its message, its fee, its oracles' adapters
+
+interface DisputeOnce {
+  disputeHash?: Hex;
+  messageId?: bigint;
+  fee?: bigint;
+  /** The adapters that report the case's message on Arbitrum, and the ruling's on Arc; reports needed. */
+  homeAdapters: Address[];
+  arcAdapters: Address[];
+  threshold: number;
+}
+const disputesOnce = new Map<string, DisputeOnce>();
+const oracleWires = new Map<string, Promise<{ home: Address; arc: Address }>>();
+
+function oracleWire(id: bigint) {
+  const key = String(id);
+  let p = oracleWires.get(key);
+  if (!p) {
+    p = arcClient
+      .readContract({ address: foreignGateway, abi: foreignGatewayReadAbi, functionName: "oracles", args: [id] })
+      .then(([, outboundAdapter, inboundAdapter]) => ({ home: outboundAdapter, arc: inboundAdapter }));
+    p.catch(() => oracleWires.delete(key));
+    oracleWires.set(key, p);
+  }
+  return p;
+}
+
+async function disputeOnce(disputeID: bigint, opened: TxRef): Promise<DisputeOnce> {
+  const key = String(disputeID);
+  const known = disputesOnce.get(key);
+  if (known) return known;
+  const receipt = await arcClient.getTransactionReceipt({ hash: opened.hash });
+  const relayed = parseEventLogs({
+    abi: foreignGatewayReadAbi,
+    eventName: "DisputeRelayed",
+    logs: receipt.logs.filter((l) => isAddressEqual(l.address, foreignGateway)),
+  })[0];
+  const out: DisputeOnce = { homeAdapters: [], arcAdapters: [], threshold: 1 };
+  if (relayed) {
+    const disputeHash = relayed.args._disputeHash;
+    out.disputeHash = disputeHash;
+    out.messageId = relayed.args._messageId;
+    const data = await arcClient.readContract({
+      address: foreignGateway,
+      abi: foreignGatewayReadAbi,
+      functionName: "disputeHashtoDisputeData",
+      args: [disputeHash],
+    });
+    out.fee = data[5] + data[6];
+    const chosen = await arcClient.readContract({
+      address: foreignGateway,
+      abi: foreignGatewayReadAbi,
+      functionName: "getDisputeOracles",
+      args: [disputeHash],
+    });
+    out.threshold = Math.max(1, Number(chosen.threshold));
+    for (const id of chosen.oracleIDs) {
+      const wire = await oracleWire(id);
+      out.homeAdapters.push(wire.home);
+      out.arcAdapters.push(wire.arc);
+    }
+  }
+  disputesOnce.set(key, out);
+  return out;
+}
+
+/** The report that met the threshold, from one adapter each. */
+function thresholdReport(logs: { address: Address; ref?: TxRef }[], adapters: Address[], threshold: number): TxRef | undefined {
+  const seen = new Set<string>();
+  for (const log of logs) {
+    const at = log.address.toLowerCase();
+    if (!log.ref || seen.has(at) || !adapters.some((a) => isAddressEqual(a, log.address))) continue;
+    seen.add(at);
+    if (seen.size >= threshold) return log.ref;
+  }
+  return undefined;
+}
+
+const unique = (addresses: Address[]) => [...new Map(addresses.map((a) => [a.toLowerCase(), a])).values()];
+
+// ---------------------------------------------------------------------------------------------------------------
+// The links
+
+async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatus): Promise<PaymentTxs> {
+  const txs: PaymentTxs = { ...noTxs(), ...(anchor.authorized && { authorized: anchor.authorized }) };
+  const operatorLogs = await arcLogs((from, to) => getLogs(arcRpc, X402.operator, [OPERATOR_TOPICS, hash], from, to), {
+    fromBlock: anchor.fromBlock,
+    key: `x402 payment ${hash.toLowerCase()}`,
+  });
+  const byId = new Map<bigint, DisputeTxs>();
+  const dispute = (id: bigint) => {
+    let d = byId.get(id);
+    if (!d) byId.set(id, (d = { disputeID: id }));
+    return d;
+  };
+  // The dispute open at a block: rulings and deferrals name the payment, not the dispute.
+  const openAt = (block: bigint) => [...byId.values()].filter((d) => d.opened && d.opened.block <= block).at(-1);
+  for (const log of parseEventLogs({ abi: operatorEventsAbi, logs: operatorLogs, strict: true })) {
+    const at = ref(log);
+    if (!at) continue;
+    switch (log.eventName) {
+      case "PayerAccepted":
+        txs.released = at;
+        break;
+      case "CapturedUnchallenged":
+        txs.captured = at;
+        break;
+      case "MerchantRefunded":
+        txs.refunds.push(at);
+        break;
+      case "DisputeOpened":
+        dispute(log.args._disputeID).opened = at;
+        break;
+      case "DisputeCreationFailed":
+        dispute(log.args._disputeID).applied = at;
+        break;
+      case "FeeRefundClaimed":
+        dispute(log.args._disputeID).refundClaimed = at;
+        break;
+      case "RulingExecuted": {
+        const d = openAt(at.block);
+        if (d) d.applied = at;
+        break;
+      }
+      case "SettlementDeferred": {
+        const d = openAt(at.block);
+        if (d) d.deferred = at;
+        break;
+      }
+    }
+  }
+  if (status.dispute) dispute(status.dispute.disputeID);
+  txs.disputes = [...byId.values()].sort((a, b) => (a.disputeID < b.disputeID ? -1 : 1));
+  const opened = txs.disputes.filter((d): d is DisputeTxs & { opened: TxRef } => d.opened !== undefined);
+  if (opened.length === 0) return txs;
+
+  const once = new Map<bigint, DisputeOnce>();
+  for (const d of opened) {
+    const o = await disputeOnce(d.disputeID, d.opened);
+    once.set(d.disputeID, o);
+    if (o.fee !== undefined) d.fee = o.fee;
+  }
+
+  // Arbitrum: the delivery, the case, the ruling or the failure sent back, and Axelar's report of the case's message.
+  const homeAddresses = unique([homeGateway, ...[...once.values()].flatMap((o) => o.homeAdapters)]);
+  const homeRaw = await homeLogs((from, to) => getLogs(homeRpc, homeAddresses, [HOME_TOPICS], from, to), {
+    fromBlock: anchor.homeFromBlock,
+    key: `x402 home ${homeAddresses.join(",").toLowerCase()}`,
+  });
+  const homeEvents = parseEventLogs({ abi: homeEventsAbi, logs: homeRaw, strict: true });
+  const cases = parseEventLogs({ abi: caseIncomingAbi, logs: homeRaw, strict: true }).filter((l) =>
+    isAddressEqual(l.address, homeGateway),
+  );
+  const returnMessage = new Map<bigint, bigint>();
+  for (const d of opened) {
+    const o = once.get(d.disputeID)!;
+    if (!o.disputeHash) continue;
+    const mine = homeEvents.filter(
+      (l) => isAddressEqual(l.address, homeGateway) && "_disputeHash" in l.args && l.args._disputeHash === o.disputeHash,
+    );
+    for (const l of mine) {
+      const at = ref(l);
+      if (!at) continue;
+      if (l.eventName === "DisputeReceived") d.delivered ??= at;
+      if (l.eventName === "DisputeCreationFailed") {
+        d.creationFailed ??= at;
+        returnMessage.set(d.disputeID, l.args._messageId);
+      }
+      if (l.eventName === "RulingDispatched") {
+        d.rulingSent ??= at;
+        returnMessage.set(d.disputeID, l.args._messageId);
+      }
+    }
+    const incoming = cases.find(
+      (l) =>
+        isAddressEqual(l.args._arbitrable, X402.operator) &&
+        l.args._arbitrableDisputeID === d.disputeID &&
+        l.args._arbitrableChainId === BigInt(X402.arcChainId),
+    );
+    if (incoming) d.caseOpened = ref(incoming);
+    if (o.messageId !== undefined) {
+      const reports = homeEvents
+        .filter((l) => l.eventName === "HashStored" && l.args.id === o.messageId)
+        .map((l) => ({ address: l.address, ref: ref(l) }));
+      d.carried = thresholdReport(reports, o.homeAdapters, o.threshold);
+    }
+  }
+
+  // Arc: the ruling or the failure arriving back, and Axelar's report of its message. Only once one was sent.
+  if (returnMessage.size === 0) return txs;
+  const arcAddresses = unique([foreignGateway, ...[...once.values()].flatMap((o) => o.arcAdapters)]);
+  const firstOpened = opened.reduce((min, d) => (d.opened.block < min ? d.opened.block : min), opened[0].opened.block);
+  const arcRaw = await arcLogs((from, to) => getLogs(arcRpc, arcAddresses, [ARC_GATEWAY_TOPICS], from, to), {
+    fromBlock: firstOpened,
+    key: `x402 arc gateway ${arcAddresses.join(",").toLowerCase()}`,
+  });
+  const arcEvents = parseEventLogs({ abi: arcGatewayEventsAbi, logs: arcRaw, strict: true });
+  for (const d of opened) {
+    const o = once.get(d.disputeID)!;
+    const arrived = arcEvents.find(
+      (l) =>
+        isAddressEqual(l.address, foreignGateway) &&
+        (l.eventName === "RulingReceived" || l.eventName === "CreationFailureReceived") &&
+        l.args._disputeID === d.disputeID,
+    );
+    if (arrived) d.arrived = ref(arrived);
+    const back = returnMessage.get(d.disputeID);
+    if (back !== undefined) {
+      const reports = arcEvents
+        .filter((l) => l.eventName === "HashStored" && l.args.id === back)
+        .map((l) => ({ address: l.address, ref: ref(l) }));
+      d.carriedBack = thresholdReport(reports, o.arcAdapters, o.threshold);
+    }
+  }
+  return txs;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+const lastTxs = new Map<string, PaymentTxs>();
+
+/** One read of the payment: its stage from the SDK reader, and the transactions behind its steps. */
+export async function readFollow(hash: Hex): Promise<FollowRead> {
+  const key = hash.toLowerCase();
+  let anchor = anchors.get(key);
+  if (!anchor) {
+    const payment = await x402Reader.payment(hash);
+    if (payment.status === "None") return { status: await x402Reader.status(hash), txs: noTxs(), readAt: Date.now() };
+    anchor = await anchorOf(hash, BigInt(payment.paymentInfo.preApprovalExpiry));
+  }
+  let status: KlerosX402PaymentStatus;
+  try {
+    status = await x402Reader.status(hash, { fromBlock: anchor.fromBlock, homeFromBlock: anchor.homeFromBlock });
+  } catch (e) {
+    // The case's event lies before the estimated Arbitrum start: read again from the HomeGateway's first block.
+    if (!/no CrossChainDisputeIncoming was found/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    status = await x402Reader.status(hash, { fromBlock: anchor.fromBlock });
+  }
+  const readAt = Date.now();
+  try {
+    const txs = await readTxs(hash, anchor, status);
+    lastTxs.set(key, txs);
+    return { status, txs, readAt };
+  } catch (e) {
+    const kept = lastTxs.get(key) ?? { ...noTxs(), ...(anchor.authorized && { authorized: anchor.authorized }) };
+    return { status, txs: kept, readAt, linksError: plainError(e) };
+  }
+}
