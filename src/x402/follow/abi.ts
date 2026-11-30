@@ -56,3 +56,17 @@ export const caseIncomingAbi = parseAbi([
 /** The first topics of an ABI's events, to ask an RPC for any of them. */
 export const topicsOf = (abi: readonly { type: string }[]): Hex[] =>
   abi.filter((item) => item.type === "event").map((item) => toEventSelector(item as Parameters<typeof toEventSelector>[0]));
+
+/**
+ * KlerosCore on Arbitrum Sepolia, read for an open case's period (the SDK reads only whether it ruled). Checked against
+ * the live court on 1 Dec 2026: case 221 in court 8, periods of 900, 2700, 1800 and 2700 s.
+ */
+export const klerosCoreReadAbi = parseAbi([
+  "function disputes(uint256) view returns (uint96 courtID, address arbitrated, uint8 period, bool ruled, uint256 lastPeriodChange)",
+  "function appealPeriod(uint256 _disputeID) view returns (uint256 start, uint256 end)",
+  "function currentRuling(uint256 _disputeID) view returns (uint256 ruling, bool tied, bool overridden)",
+  "function getTimesPerPeriod(uint96 _courtID) view returns (uint256[4] timesPerPeriod)",
+]);
+
+/** The HomeGateway's court: the KlerosCore its cases open on. */
+export const homeGatewayArbitratorAbi = parseAbi(["function arbitrator() view returns (address)"]);

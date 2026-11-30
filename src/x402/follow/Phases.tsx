@@ -3,7 +3,7 @@ import styled, { css } from "styled-components";
 import type { KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { Icon } from "../../components/ui";
 import { Mark } from "./icons";
-import { phasesOf, type PhaseState } from "./model";
+import { phasesOf, type CourtRead, type PhaseState } from "./model";
 
 // Buy, Check, Court, Payout: the buy flow's four steps (boards C2-C4), for this payment.
 
@@ -120,11 +120,11 @@ const WORD: Record<PhaseState, string> = {
   failed: "failed",
 };
 
-export const Phases: React.FC<{ status: KlerosX402PaymentStatus }> = ({ status }) => {
-  const { phases, step, done } = phasesOf(status);
+export const Phases: React.FC<{ status: KlerosX402PaymentStatus; court?: CourtRead }> = ({ status, court }) => {
+  const { phases, step, done } = phasesOf(status, court);
   return (
     <Box aria-label="Steps of this payment" data-testid="x402-phases">
-      <p>{done ? "Step 4 of 4 · done" : `Step ${step} of 4`}</p>
+      <p>{done ? "Step 4 of 4 · done" : step !== null ? `Step ${step} of 4` : "Steps of this payment"}</p>
       <ol>
         {phases.map((p, i) => (
           <Item key={p.key} $state={p.state} aria-current={p.state === "current" ? "step" : undefined}>

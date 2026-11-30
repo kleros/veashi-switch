@@ -23,6 +23,8 @@ export interface DisputeTxs {
   opened?: TxRef;
   /** The fee paid with it (juror fees plus bridging), in Arc's native USDC (18 decimals). */
   fee?: bigint;
+  /** When the dispute left Arc (its block's time, chain seconds): how long the first crossing has taken. */
+  openedAt?: number;
   /** Axelar stored the case's message on Arbitrum (the adapter's HashStored), enough oracles for the threshold. */
   carried?: TxRef;
   /** The delivery step on Arbitrum (HomeGateway DisputeReceived). */
@@ -33,6 +35,8 @@ export interface DisputeTxs {
   creationFailed?: TxRef;
   /** The ruling sent back from Arbitrum (HomeGateway RulingDispatched). */
   rulingSent?: TxRef;
+  /** When the ruling or the failure left Arbitrum (its block's time, chain seconds). */
+  sentBackAt?: number;
   /** Axelar stored the ruling's (or the failure's) message on Arc. */
   carriedBack?: TxRef;
   /** The delivery step on Arc (ForeignGateway RulingReceived or CreationFailureReceived). */
@@ -58,9 +62,28 @@ export interface PaymentTxs {
   disputes: DisputeTxs[];
 }
 
+/**
+ * Where an open case is on Kleros Court (KlerosCore on Arbitrum Sepolia), read beside the status while the reader says
+ * "case-open": the SDK tells only that the case exists and has no ruling yet.
+ */
+export interface CourtRead {
+  /** KlerosCore's period: 0 evidence, 1 commit, 2 vote, 3 appeal, 4 execution. */
+  period: number;
+  /**
+   * When the period ends (chain seconds). For evidence, commit and vote this is the latest end: the court can move on
+   * as soon as every juror has acted. For the appeal period it is the court's own deadline.
+   */
+  periodEnd?: number;
+  /** The ruling as the votes stand, read once voting is over. */
+  ruling?: bigint;
+  tied?: boolean;
+}
+
 export interface FollowRead {
   status: KlerosX402PaymentStatus;
   txs: PaymentTxs;
+  /** The open case's period on Kleros Court; absent when not open, or when it could not be read. */
+  court?: CourtRead;
   /** Local clock (ms) when `status.now` was read: the countdown runs from there. */
   readAt: number;
   /** Set when the transaction links could not be refreshed: the stage is still current, some links may lag. */
@@ -102,7 +125,35 @@ export function viewerOf(status: KlerosX402PaymentStatus, account: string | null
   return "visitor";
 }
 
-const usdc = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
+const usdcUnits = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
+
+/** True when a payment is in the token this page formats: Arc's USDC (6 decimals as an ERC-20). */
+export const isUsdcPayment = (status: KlerosX402PaymentStatus) =>
+  status.payment?.paymentInfo.token.toLowerCase() === X402.usdc.toLowerCase();
+
+/**
+ * An amount of the payment's token. Anyone can open a payment on the operator, in any token: only USDC is formatted as
+ * USDC, anything else is shown as raw units of its token address.
+ */
+export const amountOf = (status: KlerosX402PaymentStatus) => (units: bigint) =>
+  isUsdcPayment(status) || !status.payment
+    ? usdcUnits(units)
+    : `${units} units of token ${status.payment.paymentInfo.token.slice(0, 6)}…${status.payment.paymentInfo.token.slice(-4)}`;
+
+/** Where a settled payment's money went: the merchant's captured part, and the rest back to the buyer. */
+export function settledLegs(p: { authorizedAmount: bigint; capturedAmount: bigint }): { merchant: bigint; buyer: bigint } {
+  return { merchant: p.capturedAmount, buyer: p.authorizedAmount - p.capturedAmount };
+}
+
+/** "28 min", "2 h 05 min", "40 s": time since something happened. */
+export function formatAgo(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s >= 86_400) return `${Math.floor(s / 86_400)} d ${Math.floor((s % 86_400) / 3600)} h`;
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
+  if (s >= 60) return `${Math.floor(s / 60)} min`;
+  return `${s} s`;
+}
+
 /** Arc's native USDC, in which the dispute fee is paid: 18 decimals. */
 export const nativeUsdc = (wei: bigint) => formatAmount(wei, 18, "USDC");
 
@@ -169,6 +220,54 @@ export function feeFact(read: FollowRead): { text: string; refundTx?: TxRef } | 
 /** True when the payment has had a dispute, now or before. */
 export const wasDisputed = (status: KlerosX402PaymentStatus) => status.dispute !== undefined || status.failedDisputes.length > 0;
 
+/** An open case in the court's own terms: the phase note, the jurors' step on the path, and the answer card. */
+export function courtWords(court: CourtRead | undefined): {
+  phase: string;
+  node: { title: string; detail: string };
+  headline: string;
+  lede: string;
+} {
+  const until = court?.periodEnd !== undefined ? clockOf(court.periodEnd) : undefined;
+  const voted = court?.ruling !== undefined && !court.tied ? rulingWords(court.ruling).short : undefined;
+  switch (court?.period) {
+    case 0:
+      return {
+        phase: "jurors drawn",
+        node: { title: "Jurors decide", detail: "Evidence period" },
+        headline: "In court: jurors are drawn",
+        lede: `The jurors read the files${until ? ` until ${until} at the latest` : ""}. Voting comes next.`,
+      };
+    case 1:
+    case 2:
+      return {
+        phase: "jurors voting",
+        node: { title: "Jurors decide", detail: "Voting now" },
+        headline: "In court: the jurors are voting",
+        lede: `Voting ends${until ? ` by ${until} at the latest` : " soon"}.`,
+      };
+    case 3:
+      return {
+        phase: "appeal window",
+        node: { title: "Jurors voted", detail: `${voted ? capitalize(voted) : "Tied"}${until ? `, appeal until ${until}` : ""}` },
+        headline: voted ? `The jurors voted: ${voted}` : "The jurors' vote is tied",
+        lede: `Either side can appeal on Kleros Court${until ? ` until ${until}` : ""}. If nobody does, the ruling goes back to Arc and the money moves.`,
+      };
+    case 4:
+      return {
+        phase: "ruling final",
+        node: { title: "Jurors ruled", detail: voted ? capitalize(voted) : "Final" },
+        headline: voted ? `The ruling is final: ${voted}` : "The ruling is final",
+        lede: "It goes back to Arc once it is executed on Kleros Court. Then the money moves.",
+      };
+  }
+  return {
+    phase: "case open",
+    node: { title: "Jurors decide", detail: "Case open" },
+    headline: "In court: the case is open",
+    lede: "Its page on Kleros Court shows where the jurors are.",
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The four phases (Buy, Check, Court, Payout), as on the buy flow's steps
 
@@ -182,31 +281,46 @@ export interface Phase {
   state: PhaseState;
 }
 
-export function phasesOf(status: KlerosX402PaymentStatus): { phases: Phase[]; step: number; done: boolean } {
+/**
+ * The four phases, and the current one's number: null when none is current (the court could not open the case and the
+ * window has not opened again yet), so no counter claims a step.
+ */
+export function phasesOf(status: KlerosX402PaymentStatus, court?: CourtRead): { phases: Phase[]; step: number | null; done: boolean } {
   const { stage, dispute, payment } = status;
   const disputed = wasDisputed(status);
   const reopened = dispute?.step === "reopened";
   const step = dispute?.step;
   const buy: Phase = { key: "buy", label: "Buy", note: "paid", state: "done" };
   let check: Phase = { key: "check", label: "Check", note: "window open", state: "current" };
-  let court: Phase = { key: "court", label: "Court", note: disputed ? "" : "not needed", state: disputed ? "upcoming" : "skipped" };
+  // While a dispute is still possible the court is ahead, not ruled out: it is skipped only once the window closed.
+  let courtPhase: Phase = { key: "court", label: "Court", note: disputed ? "" : "not needed", state: disputed ? "upcoming" : "skipped" };
   let payout: Phase = { key: "payout", label: "Payout", note: "", state: "upcoming" };
 
   if (stage === "window-open") {
     check = { ...check, note: reopened ? "window open again" : "window open" };
-    if (reopened) court = { ...court, note: "case not opened", state: "failed" };
+    if (!disputed) courtPhase = { ...courtPhase, note: "only if disputed", state: "upcoming" };
+    if (reopened) courtPhase = { ...courtPhase, note: "case not opened", state: "failed" };
   } else if (stage === "window-closed") {
     check = { ...check, note: reopened ? "no new dispute" : "no dispute", state: "done" };
-    if (reopened) court = { ...court, note: "case not opened", state: "failed" };
-    payout = { ...payout, note: "the merchant can take it", state: "current" };
+    if (reopened) courtPhase = { ...courtPhase, note: "case not opened", state: "failed" };
+    payout = { ...payout, note: "the merchant can collect it", state: "current" };
   } else if (stage === "in-court") {
     check = { ...check, note: "disputed", state: "done" };
     const ruled = step !== undefined && rank(step) >= rank("ruled");
-    court = { ...court, note: ruled ? "ruled" : step === "case-open" ? "jurors deciding" : "on its way", state: ruled ? "done" : "current" };
-    if (ruled) payout = { ...payout, note: "on its way", state: "current" };
+    const refused = dispute?.ruling === 0n;
+    courtPhase = {
+      ...courtPhase,
+      note: ruled ? (refused ? "refused to rule" : "ruled") : step === "case-open" ? courtWords(court).phase : "on its way",
+      state: ruled ? "done" : "current",
+    };
+    if (ruled)
+      payout =
+        step === "settlement-deferred"
+          ? { ...payout, note: "payout pending, retry needed", state: "current" }
+          : { ...payout, note: "ruling on its way", state: "current" };
   } else if (stage === "case-not-opened") {
     check = { ...check, note: reopened ? "window open again" : "disputed", state: reopened ? "current" : "done" };
-    court = { ...court, note: "case not opened", state: "failed" };
+    courtPhase = { ...courtPhase, note: "case not opened", state: "failed" };
   } else if (stage === "settled") {
     const outcome = status.outcome;
     check = {
@@ -223,14 +337,18 @@ export function phasesOf(status: KlerosX402PaymentStatus): { phases: Phase[]; st
                 : "settled",
       state: "done",
     };
-    if (outcome === "ruled") court = { ...court, note: "ruled", state: "done" };
-    else if (disputed) court = { ...court, note: "case not opened", state: "failed" };
-    const toMerchant = payment?.status === "Captured";
-    payout = { ...payout, note: toMerchant ? "paid to the merchant" : "refunded", state: "done" };
+    if (outcome === "ruled") courtPhase = { ...courtPhase, note: (dispute?.ruling ?? payment?.ruling) === 0n ? "refused to rule" : "ruled", state: "done" };
+    else if (disputed) courtPhase = { ...courtPhase, note: "case not opened", state: "failed" };
+    const legs = payment ? settledLegs(payment) : { merchant: 0n, buyer: 0n };
+    payout = {
+      ...payout,
+      note: legs.merchant > 0n && legs.buyer > 0n ? "split" : legs.merchant > 0n ? "paid to the merchant" : "refunded",
+      state: "done",
+    };
   }
-  const phases = [buy, check, court, payout];
+  const phases = [buy, check, courtPhase, payout];
   const at = phases.findIndex((p) => p.state === "current");
-  return { phases, step: at >= 0 ? at + 1 : 4, done: stage === "settled" };
+  return { phases, step: at >= 0 ? at + 1 : stage === "settled" ? 4 : null, done: stage === "settled" };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -251,15 +369,19 @@ export interface NowView {
   links: TxLink[];
 }
 
-const DELIVERY_ARB = "Waiting for the delivery step on Arbitrum. A relayer runs it; on this testnet it can take a while.";
-const DELIVERY_ARC = "Waiting for the delivery step on Arc. A relayer runs it; on this testnet it can take a while.";
+// One sentence for each delivery step, the same on the buy flow: it says what waits, not who runs it.
+const DELIVERY_ARB = "Waiting for the delivery step on Arbitrum, which hands the case to the court. On this testnet it can take a while.";
+const DELIVERY_ARC = "Waiting for the delivery step on Arc, which hands the answer to the escrow. On this testnet it can take a while.";
 
 export function nowView(read: FollowRead, viewer: Viewer): NowView {
   const { status } = read;
   const p = status.payment;
   const d = status.dispute;
   const dt = latestDisputeTxs(read);
+  const usdc = amountOf(status);
   const you = viewer === "buyer";
+  /** How long ago something happened, by the chain's clock at the read. */
+  const ago = (at: number | undefined) => (at !== undefined ? formatAgo(Number(status.now) - at) : undefined);
   const buyer = you ? "you" : "the buyer";
   const caseLinks: TxLink[] = d?.caseNumber !== undefined ? [{ label: `Case #${d.caseNumber} in Kleros Court`, href: courtCaseUrl(d.caseNumber) }] : [];
   const feeNote = dt?.fee !== undefined ? `The ${nativeUsdc(dt.fee)} dispute fee is not returned; that is a limit of this testnet demo.` : undefined;
@@ -268,8 +390,10 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
     return {
       tone: "err",
       icon: "alert",
-      headline: "No payment with this hash",
-      lede: "The escrow on Arc Testnet has no payment with this hash. Check the hash, or open another payment.",
+      headline: "No payment with this ID",
+      lede:
+        "The escrow on Arc Testnet has no payment with this ID yet. If you just paid, it can take a few seconds to show up. " +
+        "Check the ID, or open another payment.",
       links: [],
     };
   }
@@ -290,19 +414,21 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
         icon: "clock",
         headline: `${held} held in escrow`,
         lede: you
-          ? `You can check the file and dispute until ${clockOf(end)}. If you do nothing, the merchant is paid when the window closes.`
-          : `The buyer can dispute until ${clockOf(end)}. If nobody disputes, the merchant is paid when the window closes.`,
+          ? `You can check the file and dispute until ${clockOf(end)}. If you do nothing, the merchant can collect the money once the window closes.`
+          : `The buyer can dispute until ${clockOf(end)}. If nobody disputes, the merchant can collect the money once the window closes.`,
         windowEnd: end,
         links: [],
       };
     case "window-closed":
       return {
         tone: "idle",
-        icon: "check",
+        icon: "clock",
         headline: d?.step === "reopened" ? "The window closed again with no new dispute" : "The window closed with no dispute",
-        lede: `The merchant can take the ${held} now. Anyone can trigger that on Arc; until then the money stays in escrow.`,
+        lede:
+          `It closed ${formatAgo(Number(status.now) - end)} ago and nobody has collected the ${held} yet. ` +
+          "The merchant usually collects it; anyone can, with one call to the escrow on Arc. Until then it stays in escrow.",
         ...(refundNote && { note: refundNote }),
-        links: [],
+        links: [{ label: "The escrow on the Arc explorer", href: arcAddressUrl(X402.operator) }],
       };
     case "case-not-opened": {
       if (d?.step === "reopened") {
@@ -310,18 +436,19 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
           tone: "warn",
           icon: "alert",
           headline: "The court could not open the case",
-          lede: `The dispute window is open again: ${buyer} can dispute until ${clockOf(end)}. If nobody does, the merchant is paid when it closes.`,
+          lede: `The dispute window is open again: ${buyer} can dispute until ${clockOf(end)}. If nobody does, the merchant can collect the money once it closes.`,
           ...(refundNote && { note: refundNote }),
           windowEnd: end,
           links: arcLink(dt?.applied, "Window reopened on the Arc explorer"),
         };
       }
+      const left = ago(dt?.sentBackAt);
       const back =
         d?.step === "failure-received"
           ? "The failure reached Arc. Applying it opens the dispute window again; the keeper does this, usually within minutes."
           : dt?.carriedBack
             ? DELIVERY_ARC
-            : "The failure is on its way back to Arc over Axelar. Then the dispute window opens again.";
+            : `The failure is on its way back to Arc over Axelar${left ? `: it left Arbitrum ${left} ago` : ""}. Then the dispute window opens again.`;
       return {
         tone: "warn",
         icon: "alert",
@@ -340,13 +467,14 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
   function inCourt(): NowView {
     const step = d?.step ?? "sent";
     if (step === "sent") {
+      const left = ago(dt?.openedAt);
       return {
         tone: "live",
         icon: "arrow",
         headline: dt?.carried ? "The case reached Arbitrum" : "The case is on its way to the court",
         lede: dt?.carried
           ? DELIVERY_ARB
-          : "Axelar is carrying the case from Arc to Arbitrum Sepolia, where Kleros Court is. This usually takes a few minutes.",
+          : `Axelar is carrying the case from Arc to Arbitrum Sepolia, where Kleros Court is. ${left ? `It left Arc ${left} ago; this` : "This"} usually takes a few minutes.`,
         links: axelarLink(dt?.opened),
       };
     }
@@ -360,23 +488,28 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
       };
     }
     if (step === "case-open") {
+      const words = courtWords(read.court);
       return {
         tone: "live",
         icon: "court",
-        headline: "In court: the jurors are deciding",
-        lede: `Court case #${d?.caseNumber} is open on Kleros Court. The ${held} stays in escrow until the ruling comes back to Arc.`,
+        headline: words.headline,
+        lede: `Court case #${d?.caseNumber}: ${words.lede} The ${held} stays in escrow until the ruling comes back to Arc.`,
+        note: "On Kleros Court the buyer is called the payer.",
         links: caseLinks,
       };
     }
     const words = rulingWords(d?.ruling);
     if (step === "ruled") {
+      const left = ago(dt?.sentBackAt);
       return {
         tone: "live",
         icon: "court",
         headline: `The court ruled: ${words.short}`,
         lede: dt?.carriedBack
           ? DELIVERY_ARC
-          : "Axelar is carrying the ruling back to Arc. The money moves once it arrives and is applied.",
+          : `Axelar is carrying the ruling back to Arc${left ? `; it left Arbitrum ${left} ago` : ""}. This crossing waits until ` +
+            "Arbitrum's blocks are final, so it takes much longer than the first one; Axelarscan shows its progress. " +
+            "The money moves once it arrives and is applied.",
         links: [...caseLinks, ...axelarLink(dt?.rulingSent)],
       };
     }
@@ -402,9 +535,12 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
   function settled(): NowView {
     const pay = p!;
     const toMerchant = pay.status === "Captured";
-    const captured = usdc(pay.capturedAmount);
-    const back = usdc(pay.authorizedAmount - pay.capturedAmount);
+    const legs = settledLegs(pay);
+    const captured = usdc(legs.merchant);
+    const back = usdc(legs.buyer);
     const yourWallet = you ? "your wallet" : "the buyer's wallet";
+    // A split settlement (the merchant refunded part, or a capture of less than the whole): both legs, always.
+    const split = legs.merchant > 0n && legs.buyer > 0n ? `${captured} went to the merchant and ${back} back to ${yourWallet}.` : undefined;
     switch (status.outcome) {
       case "released-early":
         return {
@@ -419,7 +555,7 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
           tone: "ok",
           icon: "check",
           headline: "Paid to the merchant",
-          lede: `Nobody disputed before the window closed, so ${captured} went to the merchant.`,
+          lede: split ?? `Nobody disputed before the window closed, so ${captured} went to the merchant.`,
           ...(refundNote && { note: refundNote }),
           links: arcLink(read.txs.captured, "Payment on the Arc explorer"),
         };
@@ -428,7 +564,7 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
           tone: "ok",
           icon: "check",
           headline: "Refunded by the merchant",
-          lede: `The merchant gave the ${back} back to ${yourWallet} on Arc Testnet.`,
+          lede: split ?? `The merchant gave the ${back} back to ${yourWallet} on Arc Testnet.`,
           ...(refundNote && { note: refundNote }),
           links: arcLink(read.txs.refunds.at(-1), "Refund on the Arc explorer"),
         };
@@ -448,9 +584,11 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
               : you
                 ? "The court sided with you"
                 : "The court sided with the buyer",
-          lede: toMerchant
-            ? `${refused ? "On this escrow that pays the merchant: " : ""}${captured} went to the merchant.`
-            : `${back} is back in ${yourWallet} on Arc Testnet.`,
+          lede: split
+            ? `${refused ? "On this escrow a refusal pays the merchant: " : ""}${split}`
+            : toMerchant
+              ? `${refused ? "On this escrow that pays the merchant: " : ""}${captured} went to the merchant.`
+              : `${back} is back in ${yourWallet} on Arc Testnet.`,
           ...(feeNote && { note: feeNote }),
           links,
         };
@@ -460,7 +598,7 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
       tone: "ok",
       icon: "check",
       headline: toMerchant ? "Paid to the merchant" : "Refunded to the buyer",
-      lede: toMerchant ? `${captured} went to the merchant.` : `${back} went back to ${buyer}.`,
+      lede: split ?? (toMerchant ? `${captured} went to the merchant.` : `${back} went back to ${buyer}.`),
       links: [],
     };
   }
@@ -506,6 +644,7 @@ export function casePath(read: FollowRead): CasePath | null {
   const p = status.payment;
   if (!d || !p) return null;
   const dt = latestDisputeTxs(read) ?? { disputeID: d.disputeID };
+  const usdc = amountOf(status);
   const failure = isFailureStep(d.step);
   const r = rank(d.step);
   const at = (step: KlerosX402DisputeStep) => r >= rank(step);
@@ -527,7 +666,7 @@ export function casePath(read: FollowRead): CasePath | null {
     key: "opened",
     chain: "arc",
     state: "done",
-    title: `Dispute ${d.disputeID} opened`,
+    title: "Dispute opened",
     detail: dt.fee !== undefined ? `${nativeUsdc(dt.fee)} fee paid` : "The buyer disputed",
     links: arcLink(dt.opened),
   };
@@ -573,8 +712,12 @@ export function casePath(read: FollowRead): CasePath | null {
         key: "jurors",
         chain: "arbitrum",
         state: state(at("ruled"), d.step === "case-open"),
-        title: at("ruled") ? "Jurors ruled" : "Jurors decide",
-        detail: at("ruled") ? capitalize(rulingWords(d.ruling).short) : d.step === "case-open" ? "Voting now" : "On Kleros Court",
+        title: at("ruled") ? "Jurors ruled" : d.step === "case-open" ? courtWords(read.court).node.title : "Jurors decide",
+        detail: at("ruled")
+          ? capitalize(rulingWords(d.ruling).short)
+          : d.step === "case-open"
+            ? courtWords(read.court).node.detail
+            : "On Kleros Court",
         links: [],
       };
   const sentBackDone = failure || at("ruled");
@@ -606,13 +749,22 @@ export function casePath(read: FollowRead): CasePath | null {
   };
   const toMerchant = p.status === "Captured";
   const moneyDone = failure ? d.step === "reopened" : executed;
+  // A reopened window that has since closed (or settled) is history: it no longer invites a dispute.
+  const reopenedOver = d.step === "reopened" && status.stage !== "case-not-opened";
+  const legs = settledLegs(p);
   const money: PathNode = failure
     ? {
         key: "money",
         chain: "arc",
         state: state(moneyDone, d.step === "failure-received"),
-        title: moneyDone ? "Window open again" : "Window opens again",
-        detail: moneyDone ? "The buyer can dispute again" : d.step === "failure-received" ? "The keeper applies it" : "For a new dispute",
+        title: reopenedOver ? "Window reopened" : moneyDone ? "Window open again" : "Window opens again",
+        detail: reopenedOver
+          ? "It closed again with no new dispute"
+          : moneyDone
+            ? "The buyer can dispute again"
+            : d.step === "failure-received"
+              ? "The keeper applies it"
+              : "For a new dispute",
         links: arcLink(dt.applied),
       }
     : {
@@ -621,9 +773,11 @@ export function casePath(read: FollowRead): CasePath | null {
         state: state(moneyDone, d.step === "ruling-received" || d.step === "settlement-deferred"),
         title: moneyDone ? (toMerchant ? "Paid to the merchant" : "Refunded to the buyer") : "Money moves",
         detail: moneyDone
-          ? toMerchant
-            ? `${usdc(p.capturedAmount)} paid`
-            : `${usdc(p.authorizedAmount - p.capturedAmount)} back`
+          ? legs.merchant > 0n && legs.buyer > 0n
+            ? `${usdc(legs.merchant)} paid, ${usdc(legs.buyer)} back`
+            : toMerchant
+              ? `${usdc(legs.merchant)} paid`
+              : `${usdc(legs.buyer)} back`
           : d.step === "settlement-deferred"
             ? "Payout pending"
             : d.step === "ruling-received"
@@ -647,7 +801,7 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // Polling
 
 /** True once nothing more will happen to the payment. */
-export const isFinal = (status: KlerosX402PaymentStatus) => status.stage === "settled" || status.stage === "not-found";
+export const isFinal = (status: KlerosX402PaymentStatus) => status.stage === "settled";
 
 /**
  * How often to read again: often while a step is due within minutes, slowly while jurors vote or the merchant may
@@ -655,6 +809,8 @@ export const isFinal = (status: KlerosX402PaymentStatus) => status.stage === "se
  */
 export function pollMs(status: KlerosX402PaymentStatus): number | null {
   if (isFinal(status)) return null;
+  // A payment the escrow does not know yet: the page reads again for a few minutes only (useFollow bounds it).
+  if (status.stage === "not-found") return 10_000;
   if (status.stage === "window-closed") return 60_000;
   if (status.stage === "in-court" && status.dispute?.step === "case-open") return 60_000;
   return 20_000;

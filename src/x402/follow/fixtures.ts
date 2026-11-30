@@ -3,7 +3,7 @@
 // (payment 0x085a…9c2e, dispute 2, court case 221), with the later steps filled in as the reader would give them.
 import type { Hex } from "viem";
 import type { KlerosX402DisputeProgress, KlerosX402GatewayPayment, KlerosX402PaymentStatus } from "kleros-x402-sdk";
-import type { DisputeTxs, FollowRead, PaymentTxs, TxRef } from "./model";
+import type { CourtRead, DisputeTxs, FollowRead, PaymentTxs, TxRef } from "./model";
 
 const tx = (n: number, block: bigint): TxRef => ({ hash: `0x${n.toString(16).padStart(64, "0")}` as Hex, block });
 
@@ -62,7 +62,7 @@ const progress = (step: KlerosX402DisputeProgress["step"], over: Partial<KlerosX
 const courtCase = { caseNumber: 221n, courtUrl: "https://v2-testnet.kleros.builders/#/cases/221/overview" };
 
 /** The transactions of dispute 2 up to a point, in the order they happen. */
-const ALL: Required<Omit<DisputeTxs, "disputeID" | "creationFailed" | "refundClaimed" | "deferred">> = {
+const ALL: Required<Omit<DisputeTxs, "disputeID" | "creationFailed" | "refundClaimed" | "deferred" | "openedAt" | "sentBackAt">> = {
   opened: tx(2, 74_936_698n),
   fee: 2_545_000_000_000_000_000n,
   carried: tx(3, 333_977_564n),
@@ -102,6 +102,12 @@ function read(status: Omit<KlerosX402PaymentStatus, "now" | "failedDisputes"> & 
 
 const one = (d: DisputeTxs): Partial<PaymentTxs> => ({ disputes: [d] });
 
+/** Case 221 open on Kleros Court, in one of its periods (the court's read beside the status). */
+const inCourt = (court: CourtRead): FollowRead => ({
+  ...read({ stage: "in-court", payment: disputed(), dispute: progress("case-open", courtCase) }, one(disputeTxs("caseOpened"))),
+  court,
+});
+
 export const FIXTURES = {
   "not-found": read({ stage: "not-found" }, { authorized: undefined }),
   "window-open": read({ stage: "window-open", payment: payment() }),
@@ -118,13 +124,17 @@ export const FIXTURES = {
     { stage: "settled", outcome: "refunded", payment: payment({ status: "Voided", lockedRefundAmount: 10_000n }) },
     { refunds: [tx(22, 74_940_000n)] },
   ),
-  sent: read({ stage: "in-court", payment: disputed(), dispute: progress("sent") }, one(disputeTxs("fee"))),
+  sent: read({ stage: "in-court", payment: disputed(), dispute: progress("sent") }, one(disputeTxs("fee", { openedAt: Number(NOW) - 240 }))),
   "sent-carried": read({ stage: "in-court", payment: disputed(), dispute: progress("sent") }, one(disputeTxs("carried"))),
   delivered: read({ stage: "in-court", payment: disputed(), dispute: progress("delivered") }, one(disputeTxs("delivered"))),
   "case-open": read({ stage: "in-court", payment: disputed(), dispute: progress("case-open", courtCase) }, one(disputeTxs("caseOpened"))),
+  "case-evidence": inCourt({ period: 0, periodEnd: Number(NOW) + 600 }),
+  "case-voting": inCourt({ period: 2, periodEnd: Number(NOW) + 1_200 }),
+  "case-appeal": inCourt({ period: 3, periodEnd: Number(NOW) + 1_800, ruling: 1n, tied: false }),
+  "case-execution": inCourt({ period: 4, ruling: 1n, tied: false }),
   ruled: read(
     { stage: "in-court", payment: disputed(), dispute: progress("ruled", { ...courtCase, ruling: 1n }) },
-    one(disputeTxs("rulingSent")),
+    one(disputeTxs("rulingSent", { sentBackAt: Number(NOW) - 28 * 60 })),
   ),
   "ruled-carried": read(
     { stage: "in-court", payment: disputed(), dispute: progress("ruled", { ...courtCase, ruling: 1n }) },

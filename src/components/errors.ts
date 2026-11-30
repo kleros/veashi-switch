@@ -36,6 +36,9 @@ export function describeError(e: unknown): { text: string; detail: string | null
     return { text: "This wallet does not hold enough to pay the fee and the network gas.", detail: raw };
   if (m.includes("connector not connected") || m.includes("no account"))
     return { text: "Connect a wallet first.", detail: null };
+  // A public RPC that rate-limits (HTTP 429, JSON-RPC -32005 "limit exceeded"): temporary, so say so.
+  if (/exceeds defined limit|rate limit|too many requests|status: 429|-32005|limitexceeded/.test(m))
+    return { text: "The test network is busy and asked us to slow down. Try again in a few seconds.", detail: raw };
   if (m.includes("failed to fetch") || m.includes("econnrefused") || m.includes("fetch failed"))
     return {
       text: TESTNET_BUILD

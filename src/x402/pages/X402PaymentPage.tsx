@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import styled from "styled-components";
 import type { Hex } from "viem";
 import { useAccount } from "wagmi";
@@ -10,8 +10,8 @@ import { Callout, LibButton, PageHead, Panel, Shell } from "../../components/ui"
 import { FindPayment, isPaymentHash } from "../follow/FindPayment";
 import { FollowView } from "../follow/FollowView";
 import type { FixtureName } from "../follow/fixtures";
-import { chainNow, isFinal, nowView, pollMs, viewerOf, type FollowRead } from "../follow/model";
-import { useClock, useFolder, useFollow } from "../follow/useFollow";
+import { chainNow, nowView, pollMs, viewerOf, type FollowRead } from "../follow/model";
+import { NOT_FOUND_MS, useClock, useFolder, useFollow } from "../follow/useFollow";
 
 // /x402/payment/:paymentHash: one x402 payment on Arc and, once disputed, its case at Kleros Court on Arbitrum
 // Sepolia, read live from both chains. The page only reads; it never asks for a wallet signature.
@@ -38,34 +38,63 @@ const FindBox = styled.div`
   margin: 0 0 var(--gap-card);
 `;
 
-const Fresh: React.FC<{ read: FollowRead; failedAt: number | null; error: string | null; refreshing: boolean }> = ({
-  read,
-  failedAt,
-  error,
-  refreshing,
-}) => {
-  const every = pollMs(read.status);
+const Fresh: React.FC<{
+  read: FollowRead;
+  failedAt: number | null;
+  error: string | null;
+  refreshing: boolean;
+  /** How often the page reads again, or null when it stopped. */
+  every: number | null;
+  linksLoading?: boolean;
+  onReread?: () => void;
+}> = ({ read, failedAt, error, refreshing, every, linksLoading, onReread }) => {
+  const notFound = read.status.stage === "not-found";
   return (
     <>
       <span data-testid="x402-fresh">
         Read from the chains at {clockTime(read.readAt)}.{" "}
-        {refreshing ? "Reading again…" : every ? `Reads again every ${every / 1000} s.` : "Final: no more reads needed."}
+        {refreshing
+          ? "Reading again…"
+          : every
+            ? `Reads again every ${every / 1000} s.`
+            : notFound
+              ? `Stopped reading after ${NOT_FOUND_MS / 60_000} minutes.`
+              : "Final: no more reads needed."}
+        {!refreshing && !every && notFound && onReread && (
+          <>
+            {" "}
+            <LibButton small variant="secondary" text="Read it again" type="button" onClick={onReread} />
+          </>
+        )}
       </span>
+      {linksLoading && <span>Reading the transaction links…</span>}
       {error && failedAt !== null && (
         <span className="stale" role="status">
           Could not refresh at {clockTime(failedAt)}: {error} Showing the last read.
         </span>
       )}
-      {read.linksError && <span className="stale">Some transaction links could not be read: {read.linksError}</span>}
+      {read.linksError && (
+        <span className="stale">Some transaction links could not be read: {read.linksError} The links already found stay.</span>
+      )}
     </>
   );
 };
 
+/** True once `ms` have passed since mount: a slow first read says why it waits. */
+function useSlow(ms: number): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setSlow(true), ms);
+    return () => window.clearTimeout(id);
+  }, [ms]);
+  return slow;
+}
+
 /** One live payment. */
 const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
-  const q = useFollow(hash);
+  const { query: q, read, linksLoading, notFoundPolling } = useFollow(hash);
   const { address } = useAccount();
-  const read = q.data;
+  const slow = useSlow(6_000);
   const viewer = read ? viewerOf(read.status, address) : "visitor";
   const uri = read?.status.payment?.agreementURI;
   const folder = useFolder(uri || undefined, read?.status.payment?.paymentInfo.salt);
@@ -82,12 +111,12 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
   }, [read, windowEnd, clockMs, q]);
 
   if (!read) {
-    if (q.isError) {
+    if (q.isError && !q.isFetching) {
       return (
         <Callout tone="err" title="Could not read this payment" data-testid="x402-read-error">
-          <p>{plainError(q.error)}</p>
+          <p>{plainError(q.error)} This page tries again by itself every 20 s.</p>
           <p style={{ marginTop: 10 }}>
-            <LibButton small variant="secondary" text="Try again" type="button" onClick={() => void q.refetch()} />
+            <LibButton small variant="secondary" text="Try again now" type="button" onClick={() => void q.refetch()} />
           </p>
         </Callout>
       );
@@ -95,9 +124,15 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
     return (
       <Panel data-testid="x402-loading">
         <Loader size="lg" label="Reading the payment on Arc Testnet…" />
+        {(slow || q.failureCount > 0) && (
+          <p style={{ marginTop: 12, color: "var(--text-2)" }} role="status">
+            The public test network is slow or busy right now; still reading.
+          </p>
+        )}
       </Panel>
     );
   }
+  const every = read.status.stage === "not-found" ? (notFoundPolling ? pollMs(read.status) : null) : pollMs(read.status);
   return (
     <FollowView
       hash={hash}
@@ -110,7 +145,10 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
           read={read}
           error={q.isError ? plainError(q.error) : null}
           failedAt={q.isError ? q.errorUpdatedAt : null}
-          refreshing={q.isFetching && !isFinal(read.status)}
+          refreshing={q.isFetching && every !== null}
+          every={every}
+          linksLoading={linksLoading}
+          onReread={() => void q.refetch()}
         />
       }
     />
@@ -145,7 +183,7 @@ const Preview: React.FC<{ name: string }> = ({ name }) => {
       viewer={viewerOf(read.status, address)}
       clockMs={clockMs}
       folder={{ data: folder.data, loading: folder.isLoading }}
-      fresh={<Fresh read={read} error={null} failedAt={null} refreshing={false} />}
+      fresh={<Fresh read={read} error={null} failedAt={null} refreshing={false} every={pollMs(read.status)} />}
     />
   );
 };
@@ -163,7 +201,7 @@ export const X402PaymentPage: React.FC = () => {
         <h1>
           {hash ? (
             <>
-              Payment <span className="mono">{shortHash(hash)}</span> <span className="net">· Arc Testnet</span>
+              Payment <span className="mono">{shortHash(hash)}</span> <span className="net">· Arc&nbsp;Testnet</span>
             </>
           ) : preview !== null ? (
             <>
@@ -194,10 +232,10 @@ export const X402PaymentPage: React.FC = () => {
       ) : hash ? (
         <Live key={hash} hash={hash} />
       ) : (
-        <Callout tone="err" title="This is not a payment hash" data-testid="x402-bad-hash">
+        <Callout tone="err" title="This is not a payment ID" data-testid="x402-bad-hash">
           <p>
-            A payment hash is 0x followed by 64 hex characters, as in the link the buy page gives after a payment. Paste one
-            above to open it.
+            A payment ID is 0x followed by 64 characters from 0-9 and a-f, as in the link the buy page gives after a
+            payment. Paste one above to open it, or <Link to="/x402">see the live payments</Link>.
           </p>
         </Callout>
       )}

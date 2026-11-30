@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { LibButton } from "../../components/ui";
 
-// Open another payment by its hash, in place (no dialog): the field and its button in one row, stacked when narrow.
+// Open another payment by its ID (the escrow's payment hash), in place (no dialog): the field and its button in one row, stacked when narrow.
 
 export const isPaymentHash = (s: string) => /^0x[0-9a-fA-F]{64}$/.test(s.trim());
 
@@ -74,10 +74,10 @@ export const FindPayment: React.FC<{ autoFocus?: boolean; onDone?: () => void }>
       }}
     >
       <div className="field">
-        <label htmlFor={`${id}-hash`}>Payment hash</label>
+        <label htmlFor={`${id}-hash`}>Payment ID</label>
         <Field
           id={`${id}-hash`}
-          placeholder="0x followed by 64 hex characters"
+          placeholder="0x… payment ID"
           value={value}
           autoFocus={autoFocus}
           spellCheck={false}
@@ -91,7 +91,7 @@ export const FindPayment: React.FC<{ autoFocus?: boolean; onDone?: () => void }>
           }}
         />
         <p id={`${id}-msg`} className="msg" role="status">
-          {bad ? "A payment hash is 0x followed by 64 hex characters." : ""}
+          {bad ? "A payment ID is 0x followed by 64 characters from 0-9 and a-f." : ""}
         </p>
       </div>
       <LibButton variant="secondary" text="Open" type="submit" disabled={value.trim() === ""} data-testid="x402-find-open" />

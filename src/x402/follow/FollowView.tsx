@@ -1,7 +1,8 @@
 import React from "react";
 import styled from "styled-components";
-import { ButtonLink } from "../../components/ui";
+import { ButtonLink, Panel } from "../../components/ui";
 import { FilesPanel, PaymentPanel } from "./DetailPanels";
+import { FindPayment } from "./FindPayment";
 import type { FolderView } from "./folder";
 import { NowCard } from "./NowCard";
 import { PathPanel } from "./PathPanel";
@@ -46,10 +47,30 @@ export const FollowView: React.FC<{
   const p = read.status.payment;
   const secondsLeft = view.windowEnd !== undefined ? view.windowEnd - chainNow(read, clockMs) : undefined;
   const uri = p?.agreementURI ?? "";
+  const stage = read.status.stage;
+  // The buyer can still act on an open window: the buy page holds the file and the release and dispute buttons.
+  const canAct = viewer === "buyer" && (stage === "window-open" || (stage === "case-not-opened" && read.status.dispute?.step === "reopened"));
   return (
     <Stack>
-      {p && <Phases status={read.status} />}
+      {p && <Phases status={read.status} court={read.court} />}
       <NowCard view={view} secondsLeft={secondsLeft} fresh={fresh} />
+      {canAct && (
+        <div className="next">
+          <ButtonLink to={`/x402/buy?payment=${hash}`} $primary data-testid="x402-check-payment">
+            Check the file and decide
+          </ButtonLink>
+        </div>
+      )}
+      {stage === "not-found" && (
+        <Panel data-testid="x402-not-found-next">
+          <FindPayment />
+          <p style={{ marginTop: 12 }}>
+            <ButtonLink to="/x402" data-testid="x402-live-feed">
+              See the live payments
+            </ButtonLink>
+          </p>
+        </Panel>
+      )}
       {path && <PathPanel path={path} />}
       {p && (
         <div className="details">
@@ -57,10 +78,10 @@ export const FollowView: React.FC<{
           {uri !== "" && <FilesPanel uri={uri} folder={folder.data} loading={folder.loading} />}
         </div>
       )}
-      {read.status.stage === "settled" && (
+      {stage === "settled" && (
         <div className="next">
           <ButtonLink to="/x402/buy" $primary data-testid="x402-buy-another">
-            Buy another picture
+            {viewer === "buyer" ? "Buy another picture" : "Buy a test picture"}
           </ButtonLink>
         </div>
       )}

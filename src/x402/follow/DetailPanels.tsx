@@ -199,10 +199,10 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
           </div>
         )}
         <div className="full">
-          <dt>Payment hash</dt>
+          <dt>Payment ID</dt>
           <dd className="hash">
             <code data-testid="x402-payment-hash">{hash}</code>
-            <button type="button" className="copy" onClick={() => void copy(hash, "Payment hash copied")}>
+            <button type="button" className="copy" onClick={() => void copy(hash, "Payment ID copied")}>
               Copy
             </button>
           </dd>

@@ -28,29 +28,34 @@ function pathStates(name: FixtureName): string {
 }
 
 const phaseStates = (name: FixtureName) =>
-  phasesOf(FIXTURES[name].status)
+  phasesOf(FIXTURES[name].status, FIXTURES[name].court)
     .phases.map((p) => `${p.state[0]}:${p.note}`)
     .join(" | ");
 
 describe("phasesOf: Buy, Check, Court, Payout", () => {
-  it.each<[FixtureName, string, number]>([
-    ["window-open", "d:paid | c:window open | s:not needed | u:", 2],
-    ["window-closed", "d:paid | d:no dispute | s:not needed | c:the merchant can take it", 4],
+  it.each<[FixtureName, string, number | null]>([
+    ["window-open", "d:paid | c:window open | u:only if disputed | u:", 2],
+    ["window-closed", "d:paid | d:no dispute | s:not needed | c:the merchant can collect it", 4],
     ["released", "d:paid | d:released | s:not needed | d:paid to the merchant", 4],
     ["captured", "d:paid | d:no dispute | s:not needed | d:paid to the merchant", 4],
     ["merchant-refunded", "d:paid | d:merchant refunded | s:not needed | d:refunded", 4],
     ["sent", "d:paid | d:disputed | c:on its way | u:", 3],
     ["delivered", "d:paid | d:disputed | c:on its way | u:", 3],
-    ["case-open", "d:paid | d:disputed | c:jurors deciding | u:", 3],
-    ["ruled", "d:paid | d:disputed | d:ruled | c:on its way", 4],
-    ["ruling-received", "d:paid | d:disputed | d:ruled | c:on its way", 4],
-    ["settlement-deferred", "d:paid | d:disputed | d:ruled | c:on its way", 4],
+    ["case-open", "d:paid | d:disputed | c:case open | u:", 3],
+    ["case-evidence", "d:paid | d:disputed | c:jurors drawn | u:", 3],
+    ["case-voting", "d:paid | d:disputed | c:jurors voting | u:", 3],
+    ["case-appeal", "d:paid | d:disputed | c:appeal window | u:", 3],
+    ["case-execution", "d:paid | d:disputed | c:ruling final | u:", 3],
+    ["ruled", "d:paid | d:disputed | d:ruled | c:ruling on its way", 4],
+    ["ruling-received", "d:paid | d:disputed | d:ruled | c:ruling on its way", 4],
+    ["settlement-deferred", "d:paid | d:disputed | d:ruled | c:payout pending, retry needed", 4],
     ["ruled-for-buyer", "d:paid | d:disputed | d:ruled | d:refunded", 4],
     ["ruled-for-merchant", "d:paid | d:disputed | d:ruled | d:paid to the merchant", 4],
-    ["creation-failed", "d:paid | d:disputed | f:case not opened | u:", 4],
-    ["failure-received", "d:paid | d:disputed | f:case not opened | u:", 4],
+    ["ruled-refused", "d:paid | d:disputed | d:refused to rule | d:paid to the merchant", 4],
+    ["creation-failed", "d:paid | d:disputed | f:case not opened | u:", null],
+    ["failure-received", "d:paid | d:disputed | f:case not opened | u:", null],
     ["reopened", "d:paid | c:window open again | f:case not opened | u:", 2],
-    ["reopened-closed", "d:paid | d:no new dispute | f:case not opened | c:the merchant can take it", 4],
+    ["reopened-closed", "d:paid | d:no new dispute | f:case not opened | c:the merchant can collect it", 4],
   ])("%s", (name, phases, step) => {
     expect(phaseStates(name)).toBe(phases);
     expect(phasesOf(FIXTURES[name].status).step).toBe(step);
@@ -62,8 +67,9 @@ describe("phasesOf: Buy, Check, Court, Payout", () => {
     }
   });
 
-  it("never ticks Court for a payment that was never disputed", () => {
-    for (const name of ["window-open", "window-closed", "released", "captured", "merchant-refunded"] as const) {
+  it("never ticks Court for a payment that was never disputed, and rules it out only once no dispute can come", () => {
+    expect(phasesOf(FIXTURES["window-open"].status).phases[2].state).toBe("upcoming");
+    for (const name of ["window-closed", "released", "captured", "merchant-refunded"] as const) {
       const court = phasesOf(FIXTURES[name].status).phases[2];
       expect(court.state satisfies PhaseState, name).toBe("skipped");
     }
@@ -83,6 +89,7 @@ describe("casePath: the dispute's eight steps and two crossings", () => {
     ["sent-carried", "dd d cwww w ww"],
     ["delivered", "dd d dcww w ww"],
     ["case-open", "dd d ddcw w ww"],
+    ["case-appeal", "dd d ddcw w ww"],
     ["ruled", "dd d dddd c ww"],
     ["ruled-carried", "dd d dddd d cw"],
     ["ruling-received", "dd d dddd d dc"],
@@ -126,6 +133,22 @@ describe("casePath: the dispute's eight steps and two crossings", () => {
     expect(casePath(FIXTURES["ruled-for-merchant"])!.nodes[7].title).toBe("Paid to the merchant");
     expect(casePath(FIXTURES["ruled-refused"])!.nodes[7].title).toBe("Paid to the merchant");
     expect(casePath(FIXTURES.reopened)!.nodes[7].title).toBe("Window open again");
+    // once that window closed again, it is history, not an invitation
+    expect(casePath(FIXTURES["reopened-closed"])!.nodes[7]).toMatchObject({ title: "Window reopened", detail: "It closed again with no new dispute" });
+  });
+
+  it("titles the dispute without its Arc number, beside the court case's", () => {
+    expect(casePath(FIXTURES["case-open"])!.nodes[1].title).toBe("Dispute opened");
+  });
+
+  it("says where the jurors are, by the court's period", () => {
+    const jurors = (name: FixtureName) => casePath(FIXTURES[name])!.nodes[4];
+    expect(jurors("case-open")).toMatchObject({ title: "Jurors decide", detail: "Case open" });
+    expect(jurors("case-evidence").detail).toBe("Evidence period");
+    expect(jurors("case-voting").detail).toBe("Voting now");
+    expect(jurors("case-appeal").title).toBe("Jurors voted");
+    expect(jurors("case-appeal").detail).toMatch(/^Refund the buyer, appeal until \d\d:\d\d$/);
+    expect(jurors("case-execution")).toMatchObject({ title: "Jurors ruled", detail: "Refund the buyer" });
   });
 
   it("is final only once applied", () => {
@@ -143,7 +166,7 @@ describe("casePath: the dispute's eight steps and two crossings", () => {
 
 describe("nowView: the answer first", () => {
   it.each<[FixtureName, string]>([
-    ["not-found", "No payment with this hash"],
+    ["not-found", "No payment with this ID"],
     ["window-open", "0.01 USDC held in escrow"],
     ["window-closed", "The window closed with no dispute"],
     ["released", "The buyer released the payment"],
@@ -152,7 +175,11 @@ describe("nowView: the answer first", () => {
     ["sent", "The case is on its way to the court"],
     ["sent-carried", "The case reached Arbitrum"],
     ["delivered", "The case is on Arbitrum"],
-    ["case-open", "In court: the jurors are deciding"],
+    ["case-open", "In court: the case is open"],
+    ["case-evidence", "In court: jurors are drawn"],
+    ["case-voting", "In court: the jurors are voting"],
+    ["case-appeal", "The jurors voted: refund the buyer"],
+    ["case-execution", "The ruling is final: refund the buyer"],
     ["ruled", "The court ruled: refund the buyer"],
     ["ruled-carried", "The court ruled: refund the buyer"],
     ["ruling-received", "The ruling is on Arc: pay the merchant"],
@@ -176,12 +203,51 @@ describe("nowView: the answer first", () => {
   });
 
   it("says plainly when a step waits on the delivery, on the right chain", () => {
-    const arb = "Waiting for the delivery step on Arbitrum. A relayer runs it; on this testnet it can take a while.";
-    const arc = "Waiting for the delivery step on Arc. A relayer runs it; on this testnet it can take a while.";
+    const arb = "Waiting for the delivery step on Arbitrum, which hands the case to the court. On this testnet it can take a while.";
+    const arc = "Waiting for the delivery step on Arc, which hands the answer to the escrow. On this testnet it can take a while.";
     expect(nowView(FIXTURES["sent-carried"], "visitor").lede).toBe(arb);
     expect(nowView(FIXTURES["ruled-carried"], "visitor").lede).toBe(arc);
     expect(nowView(FIXTURES["creation-failed-carried"], "visitor").lede).toContain(arc);
     expect(nowView(FIXTURES.sent, "visitor").lede).not.toContain("delivery step");
+  });
+
+  it("never says the jurors are voting unless the court says so, and gives the appeal deadline", () => {
+    expect(nowView(FIXTURES["case-open"], "visitor").lede).not.toMatch(/voting|deciding/);
+    expect(nowView(FIXTURES["case-appeal"], "visitor").lede).toMatch(/Either side can appeal on Kleros Court until \d\d:\d\d\./);
+    expect(nowView(FIXTURES["case-voting"], "visitor").lede).toMatch(/Voting ends by \d\d:\d\d at the latest\./);
+    expect(nowView(FIXTURES["case-open"], "visitor").note).toBe("On Kleros Court the buyer is called the payer.");
+  });
+
+  it("says the merchant can collect once the window closes, not that it is paid then", () => {
+    for (const viewer of ["buyer", "visitor"] as const) {
+      expect(nowView(FIXTURES["window-open"], viewer).lede).toMatch(/merchant can collect the money once the window closes/);
+    }
+    expect(nowView(FIXTURES.reopened, "visitor").lede).toMatch(/merchant can collect the money once it closes/);
+  });
+
+  it("says how long a closed window has waited for the merchant, with a waiting mark", () => {
+    const v = nowView(FIXTURES["window-closed"], "visitor");
+    expect(v.icon).toBe("clock");
+    expect(v.lede).toMatch(/^It closed 43 min ago and nobody has collected the 0\.01 USDC yet\./);
+    expect(v.links[0].href).toMatch(/\/address\/0x9b724cb029F098a62f64F0163c35D708F0fb2aC4$/);
+  });
+
+  it("says how long each crossing has taken", () => {
+    expect(nowView(FIXTURES.sent, "visitor").lede).toMatch(/It left Arc 4 min ago/);
+    expect(nowView(FIXTURES.ruled, "visitor").lede).toMatch(/it left Arbitrum 28 min ago/);
+  });
+
+  it("shows both legs of a split settlement", () => {
+    const split = { ...FIXTURES.captured, status: { ...FIXTURES.captured.status, payment: { ...FIXTURES.captured.status.payment!, capturedAmount: 6_000n } } };
+    expect(nowView(split, "visitor").lede).toBe("0.006 USDC went to the merchant and 0.004 USDC back to the buyer's wallet.");
+    expect(phasesOf(split.status).phases[3].note).toBe("split");
+  });
+
+  it("formats only USDC payments as USDC", () => {
+    const other = "0x1111111111111111111111111111111111111111" as const;
+    const base = FIXTURES["window-open"];
+    const read = { ...base, status: { ...base.status, payment: { ...base.status.payment!, paymentInfo: { ...base.status.payment!.paymentInfo, token: other } } } };
+    expect(nowView(read, "visitor").headline).toBe("10000 units of token 0x1111…1111 held in escrow");
   });
 
   it("names the dispute fee that is not returned, from the chain", () => {
@@ -228,7 +294,7 @@ describe("nowView: the answer first", () => {
 
 describe("polling", () => {
   it("stops once final, slows while jurors vote or the merchant may capture", () => {
-    expect(pollMs(FIXTURES["not-found"].status)).toBeNull();
+    expect(pollMs(FIXTURES["not-found"].status)).toBe(10_000);
     expect(pollMs(FIXTURES.released.status)).toBeNull();
     expect(pollMs(FIXTURES["ruled-for-buyer"].status)).toBeNull();
     expect(pollMs(FIXTURES["case-open"].status)).toBe(60_000);

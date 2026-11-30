@@ -1,7 +1,8 @@
-// Reads one payment for the payment page. Two tiers:
-// - The stage: the SDK reader's `status`, alone. It decides every state the page shows.
-// - The links: the transactions behind each step, read best-effort from the same chains. A failed link read keeps the
-//   links read before and says so; it never changes the stage.
+// Reads one payment for the payment page, in two queries so the answer shows before the links:
+// - The stage (`readStatus`): the SDK reader's `status`, which alone decides every state the page shows, and while a
+//   case is open, its period on Kleros Court.
+// - The links (`readLinks`): the transactions behind each step, read best-effort from the same chains once the stage
+//   is on screen. A failed link read keeps the links read before and says so; it never changes the stage.
 // Reads start near the payment (its authorization block on Arc, the matching time on Arbitrum), not at the deploy
 // blocks, and keyed log pagers make every poll after the first read only the new blocks. Calls go one after another
 // on each chain: the public RPCs are shared with the other pages and rate-limit bursts.
@@ -10,9 +11,18 @@ import { logPager, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { plainError } from "../../components/errors";
 import { arcClient, homeClient, x402Reader } from "../clients";
 import { X402 } from "../config";
-import { arcGatewayEventsAbi, caseIncomingAbi, foreignGatewayReadAbi, homeEventsAbi, operatorEventsAbi, topicsOf } from "./abi";
+import {
+  arcGatewayEventsAbi,
+  caseIncomingAbi,
+  foreignGatewayReadAbi,
+  homeEventsAbi,
+  homeGatewayArbitratorAbi,
+  klerosCoreReadAbi,
+  operatorEventsAbi,
+  topicsOf,
+} from "./abi";
 import { blockAtOrBefore, chunks, type BlockInfo, type BlockSource } from "./blocks";
-import { noTxs, type DisputeTxs, type FollowRead, type PaymentTxs, type TxRef } from "./model";
+import { noTxs, type CourtRead, type DisputeTxs, type PaymentTxs, type TxRef } from "./model";
 
 /** rpc.testnet.arc.io answers eth_getLogs over fewer than 10,000 blocks. */
 const ARC_RANGE = 9_999n;
@@ -68,6 +78,19 @@ function once<T>(f: () => Promise<T>): () => Promise<T> {
 }
 const arcFloor = once(() => blockInfo(arcBlocks, X402.operatorFromBlock));
 const homeFloor = once(() => blockInfo(homeBlocks, HOME_DEPLOY_BLOCK));
+
+/** Block times never change: each is read once. */
+const blockTimes = new Map<string, Promise<number>>();
+function blockTime(chain: "arc" | "home", block: bigint): Promise<number> {
+  const key = `${chain} ${block}`;
+  let p = blockTimes.get(key);
+  if (!p) {
+    p = blockInfo(chain === "arc" ? arcBlocks : homeBlocks, block).then((b) => Number(b.timestamp));
+    p.catch(() => blockTimes.delete(key));
+    blockTimes.set(key, p);
+  }
+  return p;
+}
 
 const ref = (log: { transactionHash: Hex | null; blockNumber: bigint | null }): TxRef | undefined =>
   log.transactionHash && log.blockNumber !== null ? { hash: log.transactionHash, block: log.blockNumber } : undefined;
@@ -257,6 +280,10 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
   const opened = txs.disputes.filter((d): d is DisputeTxs & { opened: TxRef } => d.opened !== undefined);
   if (opened.length === 0) return txs;
 
+  // How long the crossing under way has taken: the time the latest dispute left Arc, while Axelar carries it out.
+  const latest = opened.find((d) => d.disputeID === status.dispute?.disputeID);
+  if (latest && status.dispute?.step === "sent") latest.openedAt = await blockTime("arc", latest.opened.block);
+
   const once = new Map<bigint, DisputeOnce>();
   for (const d of opened) {
     const o = await disputeOnce(d.disputeID, d.opened);
@@ -309,6 +336,11 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
     }
   }
 
+  // ...and the time the ruling or the failure left Arbitrum, while Axelar carries it back.
+  const back = latest && (status.dispute?.step === "ruled" || status.dispute?.step === "creation-failed");
+  const sentBack = latest && (latest.rulingSent ?? latest.creationFailed);
+  if (back && sentBack) latest.sentBackAt = await blockTime("home", sentBack.block);
+
   // Arc: the ruling or the failure arriving back, and Axelar's report of its message. Only once one was sent.
   if (returnMessage.size === 0) return txs;
   const arcAddresses = unique([foreignGateway, ...[...once.values()].flatMap((o) => o.arcAdapters)]);
@@ -340,15 +372,66 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const lastTxs = new Map<string, PaymentTxs>();
+// The court
 
-/** One read of the payment: its stage from the SDK reader, and the transactions behind its steps. */
-export async function readFollow(hash: Hex): Promise<FollowRead> {
-  const key = hash.toLowerCase();
-  let anchor = anchors.get(key);
+const arbitrator = once(() => homeClient.readContract({ address: homeGateway, abi: homeGatewayArbitratorAbi, functionName: "arbitrator" }));
+const periodTimes = new Map<string, Promise<readonly bigint[]>>();
+
+/**
+ * Where an open case is on Kleros Court: its period, when that period ends, and the ruling as the votes stand once
+ * voting is over. Best effort: undefined when the court does not answer, and the page then says only that it is open.
+ */
+export async function readCourt(caseNumber: bigint): Promise<CourtRead | undefined> {
+  try {
+    const core = await arbitrator();
+    const [courtID, , period, , lastPeriodChange] = await homeClient.readContract({
+      address: core,
+      abi: klerosCoreReadAbi,
+      functionName: "disputes",
+      args: [caseNumber],
+    });
+    const out: CourtRead = { period };
+    if (period <= 2) {
+      const key = `${core.toLowerCase()} ${courtID}`;
+      let times = periodTimes.get(key);
+      if (!times) {
+        times = homeClient.readContract({ address: core, abi: klerosCoreReadAbi, functionName: "getTimesPerPeriod", args: [courtID] });
+        times.catch(() => periodTimes.delete(key));
+        periodTimes.set(key, times);
+      }
+      out.periodEnd = Number(lastPeriodChange + (await times)[period]);
+    } else if (period === 3) {
+      const [, end] = await homeClient.readContract({ address: core, abi: klerosCoreReadAbi, functionName: "appealPeriod", args: [caseNumber] });
+      if (end > 0n) out.periodEnd = Number(end);
+    }
+    if (period >= 3) {
+      const [ruling, tied] = await homeClient.readContract({ address: core, abi: klerosCoreReadAbi, functionName: "currentRuling", args: [caseNumber] });
+      out.ruling = ruling;
+      out.tied = tied;
+    }
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface StatusRead {
+  status: KlerosX402PaymentStatus;
+  /** Local clock (ms) when `status.now` was read. */
+  readAt: number;
+  court?: CourtRead;
+  /** The authorization, found while anchoring the reads: the first link, known before the others are read. */
+  authorized?: TxRef;
+}
+
+/** The stage of the payment from the SDK reader, and an open case's period: everything the answer needs. */
+export async function readStatus(hash: Hex): Promise<StatusRead> {
+  let anchor = anchors.get(hash.toLowerCase());
   if (!anchor) {
     const payment = await x402Reader.payment(hash);
-    if (payment.status === "None") return { status: await x402Reader.status(hash), txs: noTxs(), readAt: Date.now() };
+    if (payment.status === "None") return { status: await x402Reader.status(hash), readAt: Date.now() };
     anchor = await anchorOf(hash, BigInt(payment.paymentInfo.preApprovalExpiry));
   }
   let status: KlerosX402PaymentStatus;
@@ -360,12 +443,27 @@ export async function readFollow(hash: Hex): Promise<FollowRead> {
     status = await x402Reader.status(hash, { fromBlock: anchor.fromBlock });
   }
   const readAt = Date.now();
+  const caseNumber = status.dispute?.step === "case-open" ? status.dispute.caseNumber : undefined;
+  const court = caseNumber !== undefined ? await readCourt(caseNumber) : undefined;
+  return { status, readAt, ...(court && { court }), ...(anchor.authorized && { authorized: anchor.authorized }) };
+}
+
+const lastTxs = new Map<string, PaymentTxs>();
+
+/**
+ * The transactions behind the steps of a payment `readStatus` found. Never throws: a failure keeps the links read
+ * before (transactions never change) and says why.
+ */
+export async function readLinks(hash: Hex, status: KlerosX402PaymentStatus): Promise<{ txs: PaymentTxs; linksError?: string }> {
+  const key = hash.toLowerCase();
+  const anchor = anchors.get(key);
+  if (!anchor) return { txs: noTxs() };
   try {
     const txs = await readTxs(hash, anchor, status);
     lastTxs.set(key, txs);
-    return { status, txs, readAt };
+    return { txs };
   } catch (e) {
     const kept = lastTxs.get(key) ?? { ...noTxs(), ...(anchor.authorized && { authorized: anchor.authorized }) };
-    return { status, txs: kept, readAt, linksError: plainError(e) };
+    return { txs: kept, linksError: plainError(e) };
   }
 }
