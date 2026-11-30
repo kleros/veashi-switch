@@ -169,7 +169,7 @@ export const CheckPanel: React.FC<{
           <p>
             {offered.open && !moved
               ? `${amount} is in escrow on Arc. If you do nothing, the merchant can collect it once the window closes.`
-              : "What the agreement promised, next to the file the merchant sent."}
+              : `What the ${named} promised, next to the file the merchant sent.`}
           </p>
         </div>
       </header>
@@ -180,11 +180,12 @@ export const CheckPanel: React.FC<{
             {promisedIsOurs ? (
               <img src={promisedPicture} alt="Promised: a lit light bulb" width={128} height={128} />
             ) : (
-              <span className="none">The agreement names the file by its SHA-256 only.</span>
+              <span className="none">The {named} names the file by its SHA-256 only.</span>
             )}
           </div>
           <figcaption>
-            <b>Promised in the agreement</b>
+            {/* the signed agreement when this browser kept it, else the merchant's offer: never one captioned as the other */}
+            <b>Promised in the {named}</b>
             <span>
               {promisedIsOurs ? "Lit bulb · PNG · " : ""}
               {offeredSha ? (
