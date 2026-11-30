@@ -1,0 +1,449 @@
+// Step 1: the offer and the visitor's way to it. The picture (blurred until bought), its price and the terms read
+// live (escrow, window, court, dispute fee), then three things to have ready (a wallet, Arc, test USDC) and the one
+// signature that pays. What the signature does is written next to the button, before the wallet opens.
+import React from "react";
+import styled from "styled-components";
+import { Callout, Icon, LibButton } from "../../components/ui";
+import { Loader } from "../../components/Loader";
+import { formatAmount, formatBalance, shortAddress } from "../../components/format";
+import { X402 } from "../config";
+import type { DisputeTerms, Funds } from "./costs";
+import { formatDuration } from "./model";
+import { ActionBar, arcAddress, Ext, Facts, Phases, Section, type PhaseRow } from "./parts";
+import type { ShopOffer } from "./shop";
+import type { ArcWallet } from "./useArcWallet";
+import promisedPicture from "./promised-bulb.png";
+
+export type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
+
+export type BuyPhase = "idle" | "price" | "sign" | "paying" | "saving";
+
+const PHASE_ROWS: { key: BuyPhase; text: string }[] = [
+  { key: "price", text: "Reading the shop's price" },
+  { key: "sign", text: "Confirm the signature in your wallet" },
+  { key: "paying", text: "The shop sends your payment to Arc and the file to you" },
+  { key: "saving", text: "Checking the file" },
+];
+
+export function buyPhaseRows(phase: BuyPhase): PhaseRow[] {
+  const at = PHASE_ROWS.findIndex((r) => r.key === phase);
+  return PHASE_ROWS.map((r, i) => ({ key: r.key, text: r.text, state: i < at ? "done" : i === at ? "now" : "todo" }));
+}
+
+export const usdc = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
+export const nativeUsdc = (wei: bigint) => formatAmount(wei, 18, "USDC");
+
+export const BuyPanel: React.FC<{
+  offer: Load<ShopOffer>;
+  terms: Load<DisputeTerms>;
+  wallet: ArcWallet;
+  balance: bigint | null;
+  funds: Funds;
+  phase: BuyPhase;
+  error: string | null;
+  onBuy(): void;
+  onRetryOffer(): void;
+  onRetryTerms(): void;
+}> = ({ offer, terms, wallet, balance, funds, phase, error, onBuy, onRetryOffer, onRetryTerms }) => {
+  const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
+  const t = terms.state === "ready" ? terms.value : null;
+  const busy = phase !== "idle";
+  const ready = offer.state === "ready" && !!wallet.address && wallet.onArc && funds !== "empty" && funds !== "unknown";
+  const why = !wallet.address
+    ? "Connect a wallet first."
+    : !wallet.onArc
+      ? "Switch your wallet to Arc Testnet first."
+      : funds === "unknown"
+        ? "Reading your balance."
+        : funds === "empty"
+          ? `Your wallet needs at least ${usdc(price)}. Get test USDC from the faucet first.`
+          : offer.state !== "ready"
+            ? "The shop's offer has not loaded."
+            : null;
+  return (
+    <Section aria-labelledby="buy-h" data-testid="buy-panel">
+      <header>
+        <div>
+          <h2 id="buy-h">Buy</h2>
+          <p>One picture from the demo shop. The shop sends the wrong file now and then, on purpose, so you can dispute.</p>
+        </div>
+        <Testnet>
+          <b>Public testnets only</b>
+          <span>Test tokens have no value.</span>
+        </Testnet>
+      </header>
+
+      <Offer>
+        <div className="pic">
+          <img src={promisedPicture} alt="Blurred preview of the picture on sale, a lit light bulb" width={128} height={128} />
+        </div>
+        <div className="what">
+          <h3>Lit bulb</h3>
+          <p>
+            A PNG picture of a lit light bulb. Its SHA-256 goes into the agreement you sign, so anyone can check the file
+            you get.
+          </p>
+          <p className="price" data-testid="price">
+            {usdc(price)}
+          </p>
+          {offer.state === "ready" ? (
+            <p className="hash">
+              SHA-256{" "}
+              <span className="mono" title={offer.value.sha256}>
+                {`${offer.value.sha256.slice(0, 8)}…${offer.value.sha256.slice(-8)}`}
+              </span>
+            </p>
+          ) : offer.state === "loading" ? (
+            <Loader label="Reading the shop's offer…" />
+          ) : null}
+        </div>
+        <Facts $min={180} className="terms" data-testid="terms">
+          <div>
+            <dt>Held in</dt>
+            <dd>
+              <Ext href={arcAddress(X402.escrow)}>
+                Escrow <span className="mono">{shortAddress(X402.escrow)}</span>
+              </Ext>
+            </dd>
+          </div>
+          <div>
+            <dt>Time to check the file</dt>
+            <dd>{t ? formatDuration(Number(t.disputeWindow)) : terms.state === "loading" ? "…" : "Unknown"}</dd>
+          </div>
+          <div>
+            <dt>Court</dt>
+            <dd>
+              {t?.court != null ? `Kleros court ${t.court}, ${t.jurors} jurors` : terms.state === "loading" ? "…" : "Unknown"}
+            </dd>
+          </div>
+          <div>
+            <dt>Dispute fee</dt>
+            <dd>{t ? `${nativeUsdc(t.arbitrationCost)}, not returned` : terms.state === "loading" ? "…" : "Unknown"}</dd>
+          </div>
+        </Facts>
+      </Offer>
+
+      {offer.state === "error" && (
+        <Callout tone="err" title="The shop's offer did not load" data-testid="offer-error">
+          <p>{offer.message}</p>
+          <p style={{ marginTop: 8 }}>
+            <LibButton small variant="secondary" type="button" text="Try again" onClick={onRetryOffer} />
+          </p>
+        </Callout>
+      )}
+      {terms.state === "error" && (
+        <Callout tone="warn" title="Arc did not answer" data-testid="terms-error">
+          <p>The court, window and fee could not be read: {terms.message}</p>
+          <p style={{ marginTop: 8 }}>
+            <LibButton small variant="secondary" type="button" text="Read them again" onClick={onRetryTerms} />
+          </p>
+        </Callout>
+      )}
+
+      <Ready aria-label="Before you buy" data-testid="ready">
+        <li className={wallet.address ? "ok" : "todo"}>
+          <span className="mark" aria-hidden="true">{wallet.address ? <Icon.check /> : "1"}</span>
+          <div>
+            <span className="k">Wallet</span>
+            {wallet.address ? (
+              <span className="v">
+                <span className="mono" title={wallet.address}>{shortAddress(wallet.address)}</span>
+                <button type="button" className="link" onClick={wallet.disconnect}>
+                  Disconnect
+                </button>
+              </span>
+            ) : wallet.connecting ? (
+              <span className="v">Connecting…</span>
+            ) : (
+              <span className="v btns">
+                {wallet.options.length === 0 && <span>No browser wallet found. Install one to buy.</span>}
+                {wallet.options.map((o) => (
+                  <LibButton
+                    key={o.id}
+                    small
+                    variant="secondary"
+                    type="button"
+                    text={o.label}
+                    disabled={wallet.busy}
+                    onClick={() => void wallet.connect(o.id)}
+                  />
+                ))}
+              </span>
+            )}
+          </div>
+        </li>
+        <li className={wallet.onArc ? "ok" : "todo"}>
+          <span className="mark" aria-hidden="true">{wallet.onArc ? <Icon.check /> : "2"}</span>
+          <div>
+            <span className="k">Network</span>
+            {wallet.onArc ? (
+              <span className="v">Arc Testnet</span>
+            ) : wallet.address ? (
+              <span className="v btns">
+                <LibButton
+                  small
+                  variant="secondary"
+                  type="button"
+                  text="Switch to Arc Testnet"
+                  disabled={wallet.busy}
+                  onClick={() => void wallet.switchToArc()}
+                  data-testid="switch-arc"
+                />
+              </span>
+            ) : (
+              <span className="v muted">Arc Testnet, once connected</span>
+            )}
+          </div>
+        </li>
+        <li className={funds === "enough" || funds === "picture-only" ? "ok" : "todo"}>
+          <span className="mark" aria-hidden="true">
+            {funds === "enough" || funds === "picture-only" ? <Icon.check /> : "3"}
+          </span>
+          <div>
+            <span className="k">Test USDC</span>
+            {!wallet.address || !wallet.onArc ? (
+              <span className="v muted">
+                <span>
+                  From <Ext href={X402.faucetUrl}>Circle's faucet</Ext>, on Arc Testnet
+                </span>
+              </span>
+            ) : balance === null ? (
+              <span className="v">
+                <Loader label="Reading your balance…" />
+              </span>
+            ) : (
+              <span className="v" data-testid="balance">
+                <b>{formatBalance(balance, 18, "USDC", 2)}</b>
+                <span className="note">
+                  {funds === "enough"
+                    ? "enough for a picture and a dispute"
+                    : funds === "picture-only"
+                      ? t
+                        ? `enough for the picture; a dispute needs ${nativeUsdc(t.arbitrationCost)} more`
+                        : "enough for the picture"
+                      : "not enough yet"}
+                  {funds !== "enough" && (
+                    <>
+                      {" · "}
+                      <Ext href={X402.faucetUrl}>Get test USDC</Ext>
+                    </>
+                  )}
+                </span>
+              </span>
+            )}
+          </div>
+        </li>
+      </Ready>
+      {wallet.error && (
+        <p role="alert" className="err-line">
+          {wallet.error}
+        </p>
+      )}
+
+      <ActionBar>
+        <div className="text">
+          {busy ? (
+            <Phases rows={buyPhaseRows(phase)} data-testid="buy-phases" />
+          ) : (
+            <p data-testid="buy-explainer">
+              Your wallet asks for one signature, free and with no gas. It lets the Kleros escrow take {usdc(price)} from
+              your wallet for this picture. The shop's server puts it on Arc and pays the gas.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="err-line" data-testid="buy-error">
+              {error}
+            </p>
+          )}
+          {!busy && !error && why && (
+            <p className="why" data-testid="buy-why">
+              {why}
+            </p>
+          )}
+        </div>
+        <div className="moves">
+          <LibButton
+            type="button"
+            text={`Sign and pay ${usdc(price)}`}
+            disabled={!ready || busy}
+            isLoading={busy}
+            onClick={onBuy}
+            data-testid="buy"
+          />
+        </div>
+      </ActionBar>
+    </Section>
+  );
+};
+
+const Testnet = styled.div`
+  display: grid;
+  gap: 2px;
+  text-align: right;
+  b {
+    color: var(--warn);
+    font-weight: 600;
+  }
+  span {
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  @media (max-width: 640px) {
+    text-align: left;
+  }
+`;
+
+const Offer = styled.div`
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 24px 32px;
+  align-items: start;
+  .pic {
+    width: 168px;
+    height: 168px;
+    border-radius: var(--r-lg);
+    background: var(--bulb-glass);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .pic img {
+    width: 128px;
+    height: 128px;
+    filter: blur(7px) saturate(1.1);
+    transform: scale(1.05);
+  }
+  .what {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .what h3 {
+    font-size: var(--fs-lg);
+  }
+  .what p {
+    color: var(--text-2);
+    max-width: 52ch;
+  }
+  .what .price {
+    color: var(--text);
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .what .hash {
+    font-size: var(--fs-sm);
+  }
+  .terms {
+    padding: 16px 20px;
+    border-radius: var(--r-lg);
+    background: var(--surface-2);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (max-width: 960px) {
+    grid-template-columns: 168px minmax(0, 1fr);
+    .terms {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (max-width: 640px) {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 16px;
+    .pic {
+      width: 112px;
+      height: 112px;
+    }
+    .pic img {
+      width: 96px;
+      height: 96px;
+    }
+    .what .price {
+      font-size: 1.5rem;
+    }
+    .terms {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 14px 16px;
+    }
+  }
+`;
+
+const Ready = styled.ol`
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  li {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 14px 16px;
+    border: 1px solid var(--stroke);
+    border-radius: var(--r-lg);
+    min-width: 0;
+  }
+  li.ok {
+    border-color: color-mix(in srgb, var(--ok) 40%, var(--stroke));
+  }
+  li > div {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+  .mark {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid var(--stroke-strong);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: var(--text-2);
+  }
+  li.ok .mark {
+    border-color: transparent;
+    background: var(--ok-bg);
+    color: var(--ok);
+  }
+  .mark svg {
+    width: 14px;
+    height: 14px;
+  }
+  .k {
+    font-size: var(--fs-sm);
+    color: var(--text-3);
+  }
+  .v {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+  .v.btns {
+    margin-top: 2px;
+  }
+  .v .note {
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  .link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--blue);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;

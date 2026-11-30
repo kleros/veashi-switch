@@ -1,13 +1,569 @@
-import React from "react";
-import { PageHead, Shell } from "../../components/ui";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import styled from "styled-components";
+import { isHash, type Hex } from "viem";
+import { findDeployment, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
+import { ButtonLink, Callout, Icon, LibButton, PageHead, Shell } from "../../components/ui";
+import { Loader } from "../../components/Loader";
+import { shortHash } from "../../components/format";
+import { arcClient, homeClient, x402Deployments, x402Reader } from "../clients";
+import { X402 } from "../config";
+import { buyPicture } from "../buy/buy";
+import { BuyPanel, nativeUsdc, usdc, type BuyPhase, type Load } from "../buy/BuyPanel";
+import { CheckPanel } from "../buy/CheckPanel";
+import { fundsFor, readBalance, readDisputeTerms, type DisputeTerms } from "../buy/costs";
+import { checkFile, readAgreement } from "../buy/hash";
+import {
+  caseShort,
+  formatDuration,
+  offeredMoves,
+  payoutOf,
+  secondsLeft,
+  stepOf,
+  type LocalMove,
+} from "../buy/model";
+import { CourtPanel, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
+import { Section, Steps, TxLink, type StepNotes } from "../buy/parts";
+import { paymentRange } from "../buy/range";
+import { RouteLoop } from "../buy/RouteLoop";
+import { fetchOffer, SHOP_PATHS, ShopError, shopUrl, type ShopOffer } from "../buy/shop";
+import { x402Signer } from "../buy/signer";
+import { browserStore, type BuyStore, type PaymentRecord } from "../buy/store";
+import { useArcWallet, type ArcWallet } from "../buy/useArcWallet";
+import { useMoves } from "../buy/useMoves";
+import { firstLine, isWalletRefusal } from "../buy/walletErrors";
 
-/** Placeholder from the foundation commit. Buy a test picture: lane 2. */
-export const X402BuyPage: React.FC = () => (
-  <Shell>
-    <PageHead>
-      <div>
-        <h1>x402 Buy</h1>
-      </div>
-    </PageHead>
-  </Shell>
-);
+// Buy a test picture: the guided flow of the x402 demo (design boards R2-Buy-step1, C2-C4). Step 1 buys; then the
+// page is about one payment, `?payment=<hash>`, so a reload or a shared link comes back to it: check the file, release
+// or dispute, follow the court, see the payout. Every figure is read live from the shop's offer, Arc or Arbitrum.
+
+/** One store per page load: IndexedDB, or memory when the browser refuses it (then a reload loses the files). */
+let storeOnce: Promise<BuyStore> | undefined;
+const getStore = () => (storeOnce ??= browserStore());
+
+function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): [Load<T>, () => void] {
+  const [state, setState] = useState<Load<T>>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState({ state: "loading" });
+    load().then(
+      (value) => live && setState({ state: "ready", value }),
+      (e: unknown) => live && setState({ state: "error", message: firstLine(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [attempt, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [state, () => setAttempt((a) => a + 1)];
+}
+
+/** The visitor's native USDC on Arc, read again every 15 s (the faucet takes a moment) and when asked. */
+function useBalance(wallet: ArcWallet): [bigint | null, () => void] {
+  const [balance, setBalance] = useState<bigint | null>(null);
+  const [tick, setTick] = useState(0);
+  const address = wallet.onArc ? wallet.address : null;
+  useEffect(() => {
+    setBalance(null);
+  }, [address]);
+  useEffect(() => {
+    if (!address) return;
+    let live = true;
+    const read = () =>
+      readBalance(address).then(
+        (b) => live && setBalance(b),
+        () => {}, // keep the last balance; the next read may answer
+      );
+    void read();
+    const id = window.setInterval(read, 15_000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [address, tick]);
+  return [balance, () => setTick((t) => t + 1)];
+}
+
+/** A clock for the window's countdown: re-renders every second while `on`. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+function buyFailure(e: unknown): string {
+  if (isWalletRefusal(e)) return "You declined the signature in your wallet. Nothing was paid.";
+  if (e instanceof ShopError) return firstLine(e);
+  const line = firstLine(e);
+  if (/no auth-capture payment/i.test(line))
+    return (
+      "The shop's offer is not one this page pays: it must go into the Kleros escrow on Arc, in USDC, for at most " +
+      "0.01 USDC. Nothing was signed."
+    );
+  if (/failed to fetch|network/i.test(line))
+    return "The demo shop does not answer. Check your connection and try again. Nothing was paid.";
+  return `The purchase stopped: ${line}`;
+}
+
+export const X402BuyPage: React.FC = () => {
+  const [params] = useSearchParams();
+  const asked = params.get("payment");
+  const paymentHash = asked && isHash(asked) ? (asked.toLowerCase() as Hex) : null;
+  const wallet = useArcWallet();
+  const [offer, retryOffer] = useLoad(() => fetchOffer(), []);
+  const [terms, retryTerms] = useLoad(() => readDisputeTerms(), []);
+  const [balance, rereadBalance] = useBalance(wallet);
+  const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
+  const fee = terms.state === "ready" ? terms.value.arbitrationCost : null;
+  const funds = fundsFor(wallet.address && wallet.onArc ? balance : null, price, fee);
+
+  return (
+    <Shell data-testid="x402-buy">
+      {paymentHash ? (
+        <PaymentFlow
+          key={paymentHash}
+          paymentHash={paymentHash}
+          wallet={wallet}
+          terms={terms.state === "ready" ? terms.value : null}
+          funds={funds}
+          onMoved={rereadBalance}
+        />
+      ) : (
+        <BuyStep
+          wallet={wallet}
+          offer={offer}
+          terms={terms}
+          balance={wallet.address && wallet.onArc ? balance : null}
+          funds={funds}
+          retryOffer={retryOffer}
+          retryTerms={retryTerms}
+          invalidParam={asked !== null && !paymentHash ? asked : null}
+        />
+      )}
+    </Shell>
+  );
+};
+
+const BuyStep: React.FC<{
+  wallet: ArcWallet;
+  offer: Load<ShopOffer>;
+  terms: Load<DisputeTerms>;
+  balance: bigint | null;
+  funds: ReturnType<typeof fundsFor>;
+  retryOffer(): void;
+  retryTerms(): void;
+  invalidParam: string | null;
+}> = ({ wallet, offer, terms, balance, funds, retryOffer, retryTerms, invalidParam }) => {
+  const navigate = useNavigate();
+  const [phase, setPhase] = useState<BuyPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const t = terms.state === "ready" ? terms.value : null;
+  const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
+
+  const buy = async () => {
+    if (offer.state !== "ready") return;
+    setError(null);
+    setPhase("price");
+    try {
+      const [store, client] = await Promise.all([getStore(), wallet.client()]);
+      const signer = x402Signer(client, { beforePrompt: () => setPhase("sign"), afterPrompt: () => setPhase("paying") });
+      const result = await buyPicture({ signer, store, url: shopUrl(SHOP_PATHS.picture), offerSha256: offer.value.sha256 });
+      setPhase("saving");
+      navigate(`/x402/buy?payment=${result.paymentHash}`);
+    } catch (e) {
+      setError(buyFailure(e));
+      setPhase("idle");
+    }
+  };
+
+  return (
+    <>
+      <PageHead>
+        <div>
+          <h1>Buy a picture, let Kleros check it</h1>
+          <p>
+            Pay with x402 on Arc. The money waits in escrow. If the file is wrong, you dispute, and the Kleros court on
+            Arbitrum decides who gets it; the answer comes back to Arc.
+          </p>
+        </div>
+        <ButtonLink to="/x402">Back to payments</ButtonLink>
+      </PageHead>
+      <Stack>
+        {invalidParam && (
+          <Callout tone="warn" title="That is not a payment hash">
+            <p>
+              <span className="mono">{invalidParam}</span> is not 0x and 64 hex characters. Buy a new picture below, or
+              open a payment from the payments page.
+            </p>
+          </Callout>
+        )}
+        <Steps current={1} />
+        <BuyPanel
+          offer={offer}
+          terms={terms}
+          wallet={wallet}
+          balance={balance}
+          funds={funds}
+          phase={phase}
+          error={error}
+          onBuy={() => void buy()}
+          onRetryOffer={retryOffer}
+          onRetryTerms={retryTerms}
+        />
+        <Section aria-labelledby="route-h" data-testid="route-preview">
+          <header>
+            <div>
+              <h2 id="route-h">Where the money and the case go</h2>
+              <p>
+                Without a dispute, the money stays in escrow and goes to the shop when the window closes. With one, the
+                case makes this loop.
+              </p>
+            </div>
+          </header>
+          <RouteLoop
+            progress={null}
+            subs={loopSubs({
+              amount: usdc(price),
+              fee: t ? nativeUsdc(t.arbitrationCost) : null,
+              court: t?.court ?? null,
+              jurors: t?.jurors ?? null,
+            })}
+          />
+          <p className="why">
+            Each crossing goes over Axelar. Today a person runs the delivery step on Arbitrum while a relayer is built, so
+            a case can take a while to reach the court.
+          </p>
+        </Section>
+      </Stack>
+    </>
+  );
+};
+
+interface StatusRead {
+  value?: KlerosX402PaymentStatus;
+  /** When `value` was read, ms: the countdown runs on from the chain's `now` at that moment. */
+  readAt: number;
+  error?: string;
+}
+
+/** Re-read pace by stage: quick while the buyer can act, calm while the court works, never once settled. */
+const pollMs = (s: KlerosX402PaymentStatus | undefined) =>
+  !s || s.stage === "not-found"
+    ? 5_000
+    : s.stage === "window-open"
+      ? 15_000
+      : s.stage === "in-court" || s.stage === "case-not-opened"
+        ? 30_000
+        : s.stage === "window-closed"
+          ? 60_000
+          : null;
+
+const PaymentFlow: React.FC<{
+  paymentHash: Hex;
+  wallet: ArcWallet;
+  terms: DisputeTerms | null;
+  funds: ReturnType<typeof fundsFor>;
+  onMoved(): void;
+}> = ({ paymentHash, wallet, terms, funds, onMoved }) => {
+  const [record, setRecord] = useState<PaymentRecord | undefined>();
+  const [recordRead, setRecordRead] = useState(false);
+  const [read, setRead] = useState<StatusRead>({ readAt: 0 });
+  const [local, setLocal] = useState<LocalMove>(null);
+
+  useEffect(() => {
+    let live = true;
+    getStore()
+      .then((s) => s.get(paymentHash))
+      .then(
+        (r) => live && (setRecord(r), setRecordRead(true)),
+        () => live && setRecordRead(true),
+      );
+    return () => {
+      live = false;
+    };
+  }, [paymentHash]);
+
+  // the verdict needs the received file; the promised hash only the agreement (or the offer read before buying)
+  const check = useMemo(
+    () => (record?.delivered ? checkFile(record.delivered.sha256, record.agreement, record.offerSha256) : null),
+    [record],
+  );
+  const offeredSha =
+    check?.offered ?? (record?.agreement ? readAgreement(record.agreement).sha256 : undefined) ?? record?.offerSha256 ?? null;
+
+  // A payment signed here is read from shortly before its signature, not from the deploy blocks (see range.ts).
+  const [range, setRange] = useState<Awaited<ReturnType<typeof paymentRange>> | null>(null);
+  useEffect(() => {
+    if (!recordRead) return;
+    let live = true;
+    const home = findDeployment(X402.network, x402Deployments);
+    paymentRange(record?.receipt?.paymentInfo.preApprovalExpiry, {
+      arc: arcClient,
+      arcFloor: X402.operatorFromBlock,
+      home: homeClient,
+      homeFloor: home?.kind === "gateway" ? home.homeFromBlock : 0n,
+    }).then((r) => live && setRange(r));
+    return () => {
+      live = false;
+    };
+  }, [recordRead]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reread = useCallback(async () => {
+    if (!range) return;
+    try {
+      const value = await x402Reader.status(paymentHash, range);
+      setRead({ value, readAt: Date.now() });
+    } catch (e) {
+      setRead((prev) => ({ ...prev, error: firstLine(e) }));
+    }
+  }, [paymentHash, range]);
+
+  const status = read.value;
+  const pace = pollMs(status);
+  useEffect(() => {
+    void reread();
+  }, [reread]);
+  useEffect(() => {
+    if (pace === null || !range) return;
+    const id = window.setTimeout(() => void reread(), pace);
+    return () => window.clearTimeout(id);
+  }, [reread, pace, read, range]);
+
+  const windowOpen = status?.payment?.status === "Authorized";
+  const now = useNow(!!windowOpen);
+  const left = status?.payment ? secondsLeft(status.payment.disputeWindowEnd, status.now, read.readAt, now) : 0;
+  // At zero the chain decides: read it again rather than trust the local clock.
+  useEffect(() => {
+    if (windowOpen && left === 0 && read.readAt > 0) void reread();
+  }, [windowOpen, left === 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const moved = useCallback(
+    (m: LocalMove) => {
+      setLocal(m);
+      onMoved();
+      void reread();
+    },
+    [onMoved, reread],
+  );
+  const moves = useMoves(paymentHash, wallet, moved);
+
+  const signedAmount = record?.receipt ? BigInt(record.receipt.paymentInfo.maxAmount) : X402.priceUnits;
+  const amountUnits = status?.payment?.authorizedAmount ?? signedAmount;
+  const amount = usdc(amountUnits);
+  const fee = terms ? nativeUsdc(terms.arbitrationCost) : null;
+  const hasFiles = !!record?.agreement && !!record?.delivered;
+  const noFile = !!record?.agreement && !record.delivered && (record.receipt?.status ?? 0) !== 200;
+  const offered = offeredMoves(status, left, wallet.address, wallet.onArc, hasFiles);
+  if (offered.open && noFile && offered.reason?.startsWith("This browser does not hold"))
+    offered.reason = "The shop sent no file for this payment, so this page cannot open a dispute for it.";
+  const step = stepOf(status, local);
+  const payout = payoutOf(status, local, amount);
+  const settled = status?.stage === "settled";
+  const found = !!status && status.stage !== "not-found";
+  const released = local?.kind === "released" || status?.outcome === "released-early";
+  const disputed = !!status?.dispute || local?.kind === "disputed";
+  const closed = settled || status?.stage === "window-closed";
+  // notes only for what Arc showed: nothing while loading or for a hash it does not know
+  const notes: StepNotes = found
+    ? {
+        1: "paid",
+        2: released ? "released" : disputed ? "disputed" : "no dispute",
+        3: status?.dispute?.step === "executed" ? "ruled" : closed && !disputed ? "no case" : undefined,
+      }
+    : {};
+  // the Check panel stays while the buyer can act, while a move runs or shows its result, and as the record of the file
+  const showCheck = step === 2 || moves.state.kind !== "idle" || hasFiles || offered.open;
+  const loading = !status && !read.error;
+
+  return (
+    <>
+      <PageHead>
+        <div>
+          <h1>
+            Payment{" "}
+            <span className="mono" style={{ whiteSpace: "nowrap" }} title={paymentHash}>
+              {shortHash(paymentHash)}
+            </span>{" "}
+            · Arc Testnet
+          </h1>
+          <StatusLine status={status} left={left} local={local} loading={loading} />
+        </div>
+        <ButtonLink to="/x402">Back to payments</ButtonLink>
+      </PageHead>
+      <Stack>
+        <Steps current={step} notes={notes} finished={step === 4 && settled} />
+        {read.error && (
+          <Callout tone="err" title="Arc did not answer" data-testid="status-error">
+            <p>The payment could not be read: {read.error}</p>
+            <p style={{ marginTop: 8 }}>
+              <LibButton small variant="secondary" type="button" text="Read it again" onClick={() => void reread()} />
+            </p>
+          </Callout>
+        )}
+        {loading && <Loader label="Reading the payment on Arc…" size="lg" data-testid="status-loading" />}
+        {status?.stage === "not-found" && <NotFound record={record} recordRead={recordRead} />}
+        {record?.receipt && status && record.receipt.status !== 200 && status.stage !== "not-found" && (
+          <Callout tone="warn" title="The shop took the payment but sent no file" data-testid="no-file">
+            <p>
+              Arc shows the payment in escrow, but the shop's answer was{" "}
+              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. You can release it, or let the
+              window close.
+            </p>
+          </Callout>
+        )}
+        {status && step === 3 && (
+          <CourtPanel
+            paymentHash={paymentHash}
+            status={status}
+            local={local}
+            amount={amount}
+            fee={fee}
+            court={terms?.court ?? null}
+            jurors={terms?.jurors ?? null}
+          />
+        )}
+        {status && step === 4 && (
+          <PayoutPanel paymentHash={paymentHash} status={status} local={local} payout={payout} amount={amount} fee={fee} />
+        )}
+        {status && status.stage !== "not-found" && showCheck && (
+          <CheckPanel
+            key={paymentHash}
+            paymentHash={paymentHash}
+            amount={amount}
+            record={record}
+            check={check}
+            offeredSha={offeredSha}
+            noFile={noFile}
+            offered={offered}
+            terms={terms}
+            funds={funds}
+            move={moves.state}
+            wallet={wallet}
+            onRelease={() => void moves.release()}
+            onDispute={() => record && void moves.dispute(record, amountUnits)}
+            onBack={moves.reset}
+          />
+        )}
+        {record?.receipt?.settlement?.transaction && (
+          <p className="why" data-testid="authorize-tx">
+            The shop's server put your payment on Arc in <TxLink hash={record.receipt.settlement.transaction} />.
+          </p>
+        )}
+      </Stack>
+    </>
+  );
+};
+
+const StatusLine: React.FC<{ status?: KlerosX402PaymentStatus; left: number; local: LocalMove; loading: boolean }> = ({
+  status,
+  left,
+  local,
+  loading,
+}) => {
+  if (loading) return <p>Reading the payment on Arc…</p>;
+  if (!status) return null;
+  const s = status.stage;
+  if (local?.kind === "released" && s === "window-open")
+    return (
+      <Line className="ok" data-testid="status-line">
+        <Icon.check /> Released to the shop
+      </Line>
+    );
+  if (local?.kind === "disputed" && s === "window-open")
+    return (
+      <Line className="court" data-testid="status-line">
+        <Icon.clock /> {caseShort("sent")}
+      </Line>
+    );
+  switch (s) {
+    case "window-open":
+      return (
+        <Line className="warn" data-testid="status-line">
+          <Icon.clock /> Dispute window open · {formatDuration(left)} left
+        </Line>
+      );
+    case "window-closed":
+      return (
+        <Line data-testid="status-line">
+          <Icon.info /> Window closed · the shop can collect
+        </Line>
+      );
+    case "in-court":
+    case "case-not-opened":
+      return (
+        <Line className="court" data-testid="status-line">
+          <Icon.clock /> {s === "in-court" ? caseShort(status.dispute?.step) : "The court could not open the case"}
+        </Line>
+      );
+    case "settled":
+      return (
+        <Line className="ok" data-testid="status-line">
+          <Icon.check /> {payoutOf(status, local, "").title}
+        </Line>
+      );
+    case "not-found":
+      return (
+        <Line data-testid="status-line">
+          <Icon.info /> Not on Arc yet
+        </Line>
+      );
+  }
+};
+
+const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean }> = ({ record, recordRead }) => {
+  const expiry = record?.receipt?.paymentInfo.preApprovalExpiry;
+  const until = expiry ? new Date(Number(expiry) * 1000) : null;
+  if (!recordRead) return null;
+  return (
+    <Callout tone="info" title="Arc shows no payment with this hash yet" data-testid="not-found">
+      {record ? (
+        <p>
+          You signed it in this browser.{" "}
+          {until && until.getTime() > Date.now()
+            ? `Your signature stays valid until ${until.toLocaleTimeString("en-GB")}; ` +
+              "if no payment shows by then, nothing was taken."
+            : "Your signature has expired, so nothing more can be taken with it."}{" "}
+          This page reads Arc again every few seconds.
+        </p>
+      ) : (
+        <p>Check the hash, or open the payment from the payments page. This page reads Arc again every few seconds.</p>
+      )}
+    </Callout>
+  );
+};
+
+const Stack = styled.div`
+  display: grid;
+  gap: var(--gap-card);
+  min-width: 0;
+  .why {
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+  }
+`;
+
+const Line = styled.p`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-2);
+  svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+  &.warn {
+    color: var(--warn);
+  }
+  &.ok {
+    color: var(--ok);
+  }
+  &.court {
+    color: var(--purple-2);
+  }
+`;
