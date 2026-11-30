@@ -86,7 +86,10 @@ export function useFeed(deps: FeedDeps = arcFeedDeps, cfg: FeedConfig = feedConf
     setError(null);
     void run(async () => {
       try {
-        const d = await loadFeed(deps, cfg);
+        // Rows show as soon as the newest page's events are read, then fill in as each one's state is read.
+        const d = await loadFeed(deps, cfg, (partial) => {
+          if (live) setData(partial);
+        });
         if (!live) return;
         current.current = d;
         setData(d);
@@ -136,7 +139,8 @@ export function useFeed(deps: FeedDeps = arcFeedDeps, cfg: FeedConfig = feedConf
               read,
               state: rowState(row, read, data.head.timestamp),
               payer: row.payer ?? read?.payment?.payer,
-              amount: read?.payment?.authorizedAmount ?? row.events.find((e) => e.amount !== undefined)?.amount,
+              // an amount is shown as USDC only once the read says the payment is in Arc's USDC
+              amount: read?.payment?.token && sameAddress(read.payment.token, X402.usdc) ? read.payment.authorizedAmount : undefined,
               time: row.lastTime,
             };
           })
@@ -193,6 +197,8 @@ export interface ArcWallet {
   address?: Address;
   connected: boolean;
   connecting: boolean;
+  /** wagmi is restoring the last session on load: not a first visit, whatever the first frame says. */
+  reconnecting: boolean;
   onArc: boolean;
   busy: boolean;
   error: string | null;
@@ -217,6 +223,7 @@ export function useArcWallet(): ArcWallet {
     address: account.address,
     connected,
     connecting: account.status === "connecting" || account.status === "reconnecting",
+    reconnecting: account.status === "reconnecting",
     onArc: connected && account.chainId === X402.arcChainId,
     busy: isPending || switching,
     error,
@@ -231,6 +238,19 @@ export function useArcWallet(): ArcWallet {
     },
   };
 }
+
+/** True once `ms` have passed since the component mounted: a slow load says why it waits. */
+export function useAfter(ms: number): boolean {
+  const [after, setAfter] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setAfter(true), ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return after;
+}
+
+/** The line a panel shows while a first read takes long: the public RPC is shared and rate-limits. */
+export const BUSY_TEXT = "Arc's public test network is slow or busy right now; still reading.";
 
 /** The current time in seconds, updated every `ms`, for "12 min ago" and "42 min left". */
 export function useNow(ms = POLL_MS): number {

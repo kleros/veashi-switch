@@ -79,6 +79,8 @@ export async function readRows(
   prev: Record<string, RowRead>,
   fromBlock: bigint,
   now: number,
+  /** Called as rows are read, with the reads so far: the feed fills in row by row. */
+  onProgress?: (reads: Record<string, RowRead>) => void,
 ): Promise<Record<string, RowRead>> {
   const reads: Record<string, RowRead> = { ...prev };
   const todo = rows.filter((r) => needsRead(r, prev[r.hash]));
@@ -89,6 +91,7 @@ export async function readRows(
     } catch (e) {
       reads[row.hash] = { error: message(e), now, eventCount: row.events.length };
     }
+    onProgress?.({ ...reads });
   });
   const startOf = (r: FeedRow) => r.events[0]?.block ?? fromBlock;
   const disputed = todo
@@ -96,11 +99,15 @@ export async function readRows(
     .sort((a, b) => (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : 0));
   const readDispute = async (row: FeedRow) => {
     try {
-      reads[row.hash] = { ...reads[row.hash], dispute: await deps.dispute(row.hash, startOf(row)) };
-    } catch {
-      // The payment is read; its court progress is not. The row says "Disputed" and the next poll tries again.
-      reads[row.hash] = { ...reads[row.hash], dispute: prev[row.hash]?.dispute };
+      const next: RowRead = { ...reads[row.hash], dispute: await deps.dispute(row.hash, startOf(row)) };
+      delete next.disputeError;
+      reads[row.hash] = next;
+    } catch (e) {
+      // The payment is read; its court progress is not. The row keeps the last good progress, or says it is unread,
+      // and the next poll tries again.
+      reads[row.hash] = { ...reads[row.hash], dispute: prev[row.hash]?.dispute, disputeError: message(e) };
     }
+    onProgress?.(reads);
   };
   if (disputed.length) {
     await readDispute(disputed[0]);
@@ -111,8 +118,11 @@ export async function readRows(
 
 export const rowsOf = (data: Pick<FeedData, "events">, cfg: FeedConfig) => mergeRows(data.events, cfg.seeds);
 
-/** The first load: the head, the newest page's events (a failure is kept as `logsError`), the seeds, every row's state. */
-export async function loadFeed(deps: FeedDeps, cfg: FeedConfig): Promise<FeedData> {
+/**
+ * The first load: the head, the newest page's events (a failure is kept as `logsError`), the seeds, every row's state.
+ * `onProgress` gets the feed as soon as its rows are known, then again as each row's state is read.
+ */
+export async function loadFeed(deps: FeedDeps, cfg: FeedConfig, onProgress?: (data: FeedData) => void): Promise<FeedData> {
   const head = await deps.head();
   const page = pageRange(head.number, cfg.deployBlock, cfg.pageBlocks, 0);
   const newestFrom = page?.from ?? head.number;
@@ -126,7 +136,11 @@ export async function loadFeed(deps: FeedDeps, cfg: FeedConfig): Promise<FeedDat
     }
   }
   const data = { head, newestFrom, pages: 1, reachedStart: !page || page.from === cfg.deployBlock, events, logsError };
-  return { ...data, reads: await readRows(deps, rowsOf(data, cfg), {}, newestFrom, head.timestamp) };
+  onProgress?.({ ...data, reads: {} });
+  const reads = await readRows(deps, rowsOf(data, cfg), {}, newestFrom, head.timestamp, (r) =>
+    onProgress?.({ ...data, reads: { ...r } }),
+  );
+  return { ...data, reads };
 }
 
 /** One page older, read once (it is not polled). Throws when its events cannot be read; the data stays as it was. */

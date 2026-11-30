@@ -55,12 +55,16 @@ export interface PaymentRead {
   authorizedAmount: bigint; // USDC units (6 decimals)
   payer: Address;
   receiver?: Address;
+  /** The token paid in: the feed formats amounts as USDC only for Arc's USDC. */
+  token?: Address;
 }
 
 /** One row's latest read: the payment, the dispute's progress when it is in court, or the error. */
 export interface RowRead {
   payment?: PaymentRead;
   dispute?: KlerosX402DisputeProgress;
+  /** The court progress of a disputed payment could not be read this time; `dispute` is the last good read, if any. */
+  disputeError?: string;
   error?: string;
   now: number; // the Arc block time the read compares the window with
   eventCount: number; // the row's events when read: a new event means a new read
@@ -235,6 +239,15 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
   if (isInDispute(p)) {
     const d = read.dispute;
     const court = { ...base, key: "in-court" as const, tone: "court" as const, caseNumber: d?.caseNumber };
+    // Never a made-up stage: without a read of the court's progress, the row says it is unread.
+    if (!d && read.disputeError)
+      return {
+        ...court,
+        tone: "err",
+        pill: "Disputed",
+        feed: "Disputed. Its court progress could not be read; trying again",
+        mine: "You disputed this payment. Its court progress could not be read; this page tries again in a moment.",
+      };
     switch (d?.step) {
       case "creation-failed":
       case "failure-received":
@@ -283,7 +296,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         return {
           ...court,
           pill: "Disputed",
-          feed: "Disputed. The case is on its way to Arbitrum",
+          feed: "Disputed. The case is on its way to the court",
           mine: "You disputed this payment. The case is on its way to the court on Arbitrum.",
         };
     }

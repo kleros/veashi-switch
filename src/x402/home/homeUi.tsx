@@ -170,19 +170,35 @@ export const OutButton = styled(OutLink)`
 
 /** The picture on sale, blurred until it is bought: a lit light bulb on the theme's glass colour. */
 export const PicturePreview: React.FC<{ size?: number }> = ({ size = 120 }) => (
-  <PreviewTile style={{ width: size, height: size }}>
-    <svg role="img" aria-label="Blurred preview of the picture on sale: a lit light bulb" viewBox="0 0 128 128" width={size - 8} height={size - 8}>
-      <g stroke="var(--bulb-on)" strokeWidth="5" strokeLinecap="round">
-        <path d="M64 8v12M22 26l9 9M106 26l-9 9M8 62h12M108 62h12" />
-      </g>
-      <circle cx="64" cy="58" r="40" fill="var(--bulb-halo)" />
-      <path d="M64 30a28 28 0 0 0-16.5 50.6c3 2.3 4.5 5.6 4.5 9.4v2h24v-2c0-3.8 1.5-7.1 4.5-9.4A28 28 0 0 0 64 30Z" fill="var(--bulb-on)" />
-      <path d="M58 72l3-12 3 8 3-8 3 12" fill="none" stroke="var(--bulb-filament-on)" strokeWidth="2.5" strokeLinejoin="round" />
-      <rect x="52" y="96" width="24" height="6" rx="2" fill="var(--text-3)" />
-      <rect x="54" y="104" width="20" height="6" rx="2" fill="var(--text-3)" />
-    </svg>
-  </PreviewTile>
+  <PreviewFigure>
+    <PreviewTile style={{ width: size, height: size }}>
+      <svg role="img" aria-label="Blurred preview of the picture on sale: a lit light bulb" viewBox="0 0 128 128" width={size - 8} height={size - 8}>
+        <g stroke="var(--bulb-on)" strokeWidth="5" strokeLinecap="round">
+          <path d="M64 8v12M22 26l9 9M106 26l-9 9M8 62h12M108 62h12" />
+        </g>
+        <circle cx="64" cy="58" r="40" fill="var(--bulb-halo)" />
+        <path d="M64 30a28 28 0 0 0-16.5 50.6c3 2.3 4.5 5.6 4.5 9.4v2h24v-2c0-3.8 1.5-7.1 4.5-9.4A28 28 0 0 0 64 30Z" fill="var(--bulb-on)" />
+        <path d="M58 72l3-12 3 8 3-8 3 12" fill="none" stroke="var(--bulb-filament-on)" strokeWidth="2.5" strokeLinejoin="round" />
+        <rect x="52" y="96" width="24" height="6" rx="2" fill="var(--text-3)" />
+        <rect x="54" y="104" width="20" height="6" rx="2" fill="var(--text-3)" />
+      </svg>
+    </PreviewTile>
+    <figcaption>Preview, blurred until you buy</figcaption>
+  </PreviewFigure>
 );
+
+const PreviewFigure = styled.figure`
+  flex: none;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  figcaption {
+    font-size: 0.8125rem;
+    color: var(--text-3);
+    text-align: center;
+  }
+`;
 
 const PreviewTile = styled.div`
   flex: none;

@@ -6,7 +6,7 @@ import { shortHash } from "../../components/format";
 import { Callout, LibButton } from "../../components/ui";
 import { FEED_STEP, coverText, shortLeft, timeAgo } from "./feedModel";
 import { ColHead, Column, HomeCard, Mono, SkeletonLine, ToneDot } from "./homeUi";
-import { sameAddress, type Feed, type FeedItem } from "./hooks";
+import { BUSY_TEXT, sameAddress, useAfter, type Feed, type FeedItem } from "./hooks";
 import { OpenPayment } from "./OpenPayment";
 
 /** Every payment on our operator, newest first: the recent window, the seed payments, and older pages on demand. */
@@ -18,7 +18,13 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
     setShown((n) => n + FEED_STEP);
     if (hidden <= 0) feed.older();
   };
-  const down = !!feed.error || feed.stale;
+  // The dot is green only while every part of the feed reads: the events, and each row's payment and court progress.
+  const down =
+    !!feed.error ||
+    feed.stale ||
+    !!data?.logsError ||
+    items.some((i) => i.state.key === "unreadable" || (!!i.read?.disputeError && !i.read.dispute));
+  const slow = useAfter(5_000);
   return (
     <Column aria-labelledby="feed-h" data-testid="live-feed">
       <ColHead>
@@ -37,17 +43,24 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
             <Retry onClick={feed.retry} />
           </Callout>
         ) : !data ? (
-          <Rows aria-busy="true" aria-label="Loading the live feed" data-testid="feed-loading">
-            {[78, 64, 70, 58].map((w) => (
-              <li key={w}>
-                <ToneDot $tone="idle" />
-                <span className="text">
-                  <SkeletonLine $w={`${w}%`} $h={14} />
-                  <SkeletonLine $w="40%" $h={11} />
-                </span>
-              </li>
-            ))}
-          </Rows>
+          <>
+            <Rows aria-busy="true" aria-label="Loading the live feed" data-testid="feed-loading">
+              {[78, 64, 70, 58].map((w) => (
+                <li key={w}>
+                  <ToneDot $tone="idle" />
+                  <span className="text">
+                    <SkeletonLine $w={`${w}%`} $h={14} />
+                    <SkeletonLine $w="40%" $h={11} />
+                  </span>
+                </li>
+              ))}
+            </Rows>
+            {slow && (
+              <p className="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>
+                {BUSY_TEXT}
+              </p>
+            )}
+          </>
         ) : (
           <>
             {data.logsError && (
@@ -97,9 +110,12 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
             )}
           </Foot>
         )}
-        <Open>
-          <OpenPayment label="Paid from another device? Open any payment by its ID" />
-        </Open>
+        {/* Without a wallet the start card carries this form (board R2-H2): the feed stays as tall as its rows. */}
+        {you && (
+          <Open>
+            <OpenPayment label="Paid from another device? Open any payment by its ID" />
+          </Open>
+        )}
       </HomeCard>
     </Column>
   );

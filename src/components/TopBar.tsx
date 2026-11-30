@@ -16,6 +16,12 @@ const Bar = styled.header`
   border-bottom: 1px solid var(--stroke);
   @media (max-width: 640px) {
     position: static;
+    /* x402 on a phone: the page titles name Arc Testnet and the start card says whether a wallet is connected, so the
+       route pill and "Not connected" give their rows back and the answer starts higher on the first screen */
+    &[data-demo="x402"] [data-testid="route"],
+    &[data-demo="x402"] [data-testid="account-control"].muted {
+      display: none;
+    }
   }
 `;
 
@@ -27,6 +33,9 @@ const In = styled.div`
   align-items: center;
   gap: 12px 20px;
   flex-wrap: wrap;
+  @media (max-width: 640px) {
+    gap: 8px 12px;
+  }
 `;
 
 const Brand = styled(NavLink)`
@@ -411,7 +420,7 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
     </>
   );
   return (
-    <Bar ref={bar}>
+    <Bar ref={bar} data-demo={demo}>
       <In>
         <BrandGroup>
           <Brand to={demo === "x402" ? "/x402" : "/"} end aria-label={`Kleros, ${demo === "x402" ? "x402 escrow" : "Gateway Lightbulb"} home`}>

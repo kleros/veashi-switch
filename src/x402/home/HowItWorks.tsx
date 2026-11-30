@@ -22,8 +22,9 @@ export const HowItWorks: React.FC<{ params?: DemoParams }> = ({ params }) => {
     {
       title: "Court on Arbitrum",
       text: fee
-        ? `A dispute costs ${fee} USDC. It takes the case to ${params?.jurors ? `${params.jurors} jurors of ` : ""}Kleros Court on Arbitrum.`
-        : "A dispute takes the case to Kleros Court on Arbitrum.",
+        ? `A dispute costs ${fee} USDC, not returned even if you win (a limit of this testnet demo). It takes the case to ` +
+          `${params?.jurors ? `${params.jurors} jurors of ` : ""}Kleros Court on Arbitrum.`
+        : "A dispute takes the case to Kleros Court on Arbitrum. Its fee is not returned, even if you win.",
     },
     { title: "Money moves on Arc", text: "The ruling comes back to Arc, and the escrow pays you or the merchant." },
   ];
@@ -33,8 +34,9 @@ export const HowItWorks: React.FC<{ params?: DemoParams }> = ({ params }) => {
         <div className="lead">
           <h1 id="x402-hero">Pay with x402. If the file is wrong, Kleros Court decides.</h1>
           <p>
-            Buy a picture with test USDC on Arc. The money waits in escrow, so the merchant is paid only once you are happy
-            or the window closes.
+            x402 lets a website ask for a payment before it sends you a file. Here you buy a picture with test USDC on Arc,
+            a test network, and the money waits in escrow (a contract that holds it): the merchant gets it when you
+            release it, or can collect it once the window to dispute closes.
           </p>
         </div>
         <ButtonLink to="/x402/buy" $primary className="cta" data-testid="hero-buy">

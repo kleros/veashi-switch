@@ -163,6 +163,31 @@ describe("feed source: seeds, states and errors", () => {
     expect(data.reads[H(7)].payment?.status).toBe("Captured");
   });
 
+  it("keeps a failed court-progress read on the row, and clears it once a read works", async () => {
+    const head = DEPLOY + 1_000_000n;
+    const arc = fakeArc({ head, logs: [authorized(H(1), head - 1n)], payments: { [H(1)]: "Disputed" } });
+    const works = arc.deps.dispute;
+    arc.deps.dispute = async () => {
+      throw new Error("rate limit exceeded");
+    };
+    let data = await loadFeed(arc.deps, cfg());
+    expect(data.reads[H(1)]).toMatchObject({ disputeError: "rate limit exceeded" });
+    expect(data.reads[H(1)].dispute).toBeUndefined();
+    arc.deps.dispute = works;
+    data = await refreshFeed(arc.deps, cfg(), data);
+    expect(data.reads[H(1)].disputeError).toBeUndefined();
+    expect(data.reads[H(1)].dispute?.caseNumber).toBe(221n);
+  });
+
+  it("hands the rows over as soon as they are known, then as each is read", async () => {
+    const head = DEPLOY + 1_000_000n;
+    const arc = fakeArc({ head, logs: [authorized(H(1), head - 1n), authorized(H(2), head - 2n)] });
+    const seen: number[] = [];
+    await loadFeed(arc.deps, cfg([H(9)]), (d) => seen.push(Object.keys(d.reads).length));
+    expect(seen[0]).toBe(0); // the rows, before any state
+    expect(seen.at(-1)).toBe(3);
+  });
+
   it("a payment that cannot be read is a row in error, not a missing row", async () => {
     const arc = fakeArc({ head: DEPLOY + 10n });
     arc.deps.payment = async () => {

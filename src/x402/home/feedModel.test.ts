@@ -169,8 +169,8 @@ describe("state labels", () => {
   it("every dispute step the reader returns", () => {
     const at = (step?: KlerosX402DisputeProgress["step"], caseNumber?: bigint, status: PaymentRead["status"] = "Disputed") =>
       rowState(row(), read(pay(status), 1_000, step ? { dispute: progress(step, caseNumber) } : {}));
-    expect(at()).toMatchObject({ key: "in-court", pill: "Disputed", feed: "Disputed. The case is on its way to Arbitrum" });
-    expect(at("sent").feed).toBe("Disputed. The case is on its way to Arbitrum");
+    expect(at()).toMatchObject({ key: "in-court", pill: "Disputed", feed: "Disputed. The case is on its way to the court" });
+    expect(at("sent").feed).toBe("Disputed. The case is on its way to the court");
     expect(at("delivered").feed).toBe("Disputed. The case waits to open on Arbitrum");
     expect(at("case-open", 221n)).toMatchObject({ pill: "In court · case 221", feed: "In court: case 221", caseNumber: 221n });
     expect(at("case-open", 221n).mine).toBe("Your dispute is court case 221. Jurors decide it on Arbitrum.");
@@ -180,6 +180,16 @@ describe("state labels", () => {
     for (const step of ["creation-failed", "failure-received"] as const)
       expect(at(step)).toMatchObject({ key: "case-not-opened", tone: "err", feed: "The court case could not open" });
     expect(at("reopened").key).toBe("in-court");
+  });
+
+  it("says a disputed payment's court progress is unread, never a made-up step", () => {
+    const failed = rowState(row(), { ...read(pay("Disputed"), 1_000), disputeError: "rate limit exceeded" });
+    expect(failed).toMatchObject({ key: "in-court", tone: "err" });
+    expect(failed.feed).toMatch(/court progress could not be read/);
+    expect(failed.feed).not.toMatch(/on its way/);
+    // with an earlier good read, that read stands
+    const kept = rowState(row(), { ...read(pay("Disputed"), 1_000, { dispute: progress("case-open", 221n) }), disputeError: "x" });
+    expect(kept.feed).toBe("In court: case 221");
   });
 
   it("settled: who was paid comes from Captured or Voided, how from the events", () => {
