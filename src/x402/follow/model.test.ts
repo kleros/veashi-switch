@@ -173,7 +173,7 @@ describe("nowView: the answer first", () => {
     ["captured", "Paid to the merchant"],
     ["merchant-refunded", "Refunded by the merchant"],
     ["sent", "The case is on its way to the court"],
-    ["sent-carried", "The case reached Arbitrum"],
+    ["sent-carried", "The case is on its way to the court"],
     ["delivered", "The case is on Arbitrum"],
     ["case-open", "In court: the case is open"],
     ["case-evidence", "In court: jurors are drawn"],
@@ -205,7 +205,7 @@ describe("nowView: the answer first", () => {
   it("says plainly when a step waits on the delivery, on the right chain", () => {
     const arb = "Waiting for the delivery step on Arbitrum, which hands the case to the court. On this testnet it can take a while.";
     const arc = "Waiting for the delivery step on Arc, which hands the answer to the escrow. On this testnet it can take a while.";
-    expect(nowView(FIXTURES["sent-carried"], "visitor").lede).toBe(arb);
+    expect(nowView(FIXTURES["sent-carried"], "visitor").lede).toBe(`It reached Arbitrum. ${arb}`);
     expect(nowView(FIXTURES["ruled-carried"], "visitor").lede).toBe(arc);
     expect(nowView(FIXTURES["creation-failed-carried"], "visitor").lede).toContain(arc);
     expect(nowView(FIXTURES.sent, "visitor").lede).not.toContain("delivery step");

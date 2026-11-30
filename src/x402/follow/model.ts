@@ -471,9 +471,10 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
       return {
         tone: "live",
         icon: "arrow",
-        headline: dt?.carried ? "The case reached Arbitrum" : "The case is on its way to the court",
+        // One headline for the whole way, as the home feed's row says it; the lede tells where the case is.
+        headline: "The case is on its way to the court",
         lede: dt?.carried
-          ? DELIVERY_ARB
+          ? `It reached Arbitrum. ${DELIVERY_ARB}`
           : `Axelar is carrying the case from Arc to Arbitrum Sepolia, where Kleros Court is. ${left ? `It left Arc ${left} ago; this` : "This"} usually takes a few minutes.`,
         links: axelarLink(dt?.opened),
       };
