@@ -124,6 +124,30 @@ export function loopProgress(step: KlerosX402DisputeStep | undefined): LoopProgr
 }
 
 /** One line on where the case is now, for the Court step. */
+/** The case in a few words, for the page's status line. */
+export function caseShort(step: KlerosX402DisputeStep | undefined): string {
+  switch (step) {
+    case undefined:
+    case "sent":
+      return "Disputed · crossing to Arbitrum";
+    case "delivered":
+      return "Disputed · waiting for the court case";
+    case "case-open":
+      return "In court · jurors are deciding";
+    case "ruled":
+      return "Ruled · the ruling is on its way to Arc";
+    case "ruling-received":
+    case "settlement-deferred":
+      return "Ruling on Arc · not applied yet";
+    case "executed":
+      return "Ruling applied";
+    case "creation-failed":
+    case "failure-received":
+    case "reopened":
+      return "The court could not open the case";
+  }
+}
+
 export function caseLine(step: KlerosX402DisputeStep | undefined): string {
   switch (step) {
     case undefined:
