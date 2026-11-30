@@ -267,7 +267,7 @@ export const CheckPanel: React.FC<{
                 </p>
                 <p style={{ marginTop: 8 }}>
                   <b>Dispute:</b> your wallet asks twice. First a free signature, so this site pins the agreement and the
-                  file you got for the jurors. Then one transaction that pays the {fee} court fee, plus about 0.02 USDC of
+                  file you got for the jurors. Then one transaction that pays the {fee} court fee, plus up to 0.03 USDC of
                   gas, and sends the case to the court on Arbitrum. The fee is not returned, even if you win. The court then
                   decides on the whole {amount}.
                 </p>
