@@ -49,7 +49,8 @@ export function parseOffer(json: unknown): ShopOffer {
     throw new ShopError(`The shop's offer is incomplete.\n${JSON.stringify(json)}`);
   if (network !== X402.network || !isAddressEqual(operator, X402.operator))
     throw new ShopError(
-      `The shop's offer is not paid into the Kleros escrow this page uses.\nOffer: ${network} ${operator}; page: ${X402.network} ${X402.operator}.`,
+      "The shop's offer is not paid into the Kleros escrow this page uses.\n" +
+        `Offer: ${network} ${operator}; page: ${X402.network} ${X402.operator}.`,
     );
   if (priceUnits > X402.priceUnits)
     throw new ShopError(`The shop asks more than this page pays for one picture.\nOffer: ${priceUnits} units.`);
@@ -64,7 +65,8 @@ export async function fetchOffer(fetchFn: typeof fetch = fetch, origin?: string)
   } catch (e) {
     throw new ShopError(`The demo shop does not answer. Check your connection and try again.\n${String(e)}`);
   }
-  if (!response.ok) throw new ShopError(`The demo shop does not answer right now.\nThe offer returned status ${response.status}.`);
+  if (!response.ok)
+    throw new ShopError(`The demo shop does not answer right now.\nThe offer returned status ${response.status}.`);
   let json: unknown;
   try {
     json = await response.json();

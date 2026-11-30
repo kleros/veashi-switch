@@ -13,11 +13,18 @@ import { RouteLoop } from "./RouteLoop";
 export const paymentPath = (hash: Hex) => `/x402/payment/${hash}`;
 
 /** The figure under each node of the loop, from what is known live. */
-export function loopSubs(o: { amount: string; fee: string | null; court: bigint | null; jurors: bigint | null; caseNumber?: bigint }) {
+export function loopSubs(o: {
+  amount: string;
+  fee: string | null;
+  court: bigint | null;
+  jurors: bigint | null;
+  caseNumber?: bigint;
+}) {
+  const court = o.court !== null ? `Kleros court ${o.court}` : "Kleros Court";
   return [
     `${o.amount} held`,
     o.fee ? `you pay ${o.fee}` : "you pay the court fee",
-    o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : o.court !== null ? `Kleros court ${o.court}` : "Kleros Court",
+    o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : court,
     o.jurors !== null ? `${o.jurors} jurors vote` : "jurors vote",
     "from the court",
     "at the escrow",
@@ -95,7 +102,13 @@ export const CourtPanel: React.FC<{
         </div>
         <div>
           <dt>Jurors see</dt>
-          <dd>{folder ? <Ext href={ipfsLink(folder)}>The agreement and the file you got</Ext> : "The agreement and the file you got"}</dd>
+          <dd>
+            {folder ? (
+              <Ext href={ipfsLink(folder)}>The agreement and the file you got</Ext>
+            ) : (
+              "The agreement and the file you got"
+            )}
+          </dd>
         </div>
       </Facts>
     </Section>
@@ -116,12 +129,12 @@ export function trailOf(status: KlerosX402PaymentStatus | undefined): TrailStep[
   else if (d && status?.outcome === "ruled") {
     out.push({ text: "Disputed", where: "Arc" });
     if (d.caseNumber !== undefined) out.push({ text: `Case ${d.caseNumber} opened`, where: "Arbitrum" });
-    out.push({
-      text: d.ruling === 1n ? "Jurors ruled: refund" : d.ruling === 2n ? "Jurors ruled: pay the shop" : "Court refused to decide",
-      where: "Arbitrum",
-    });
+    const ruled = d.ruling === 1n ? "Jurors ruled: refund" : d.ruling === 2n ? "Jurors ruled: pay the shop" : undefined;
+    out.push({ text: ruled ?? "Court refused to decide", where: "Arbitrum" });
     out.push({ text: "Ruling back", where: "Arc" });
-  } else if (status?.stage === "window-closed" || status?.outcome === "captured") out.push({ text: "Window closed", where: "Arc" });
+  } else if (status?.stage === "window-closed" || status?.outcome === "captured") {
+    out.push({ text: "Window closed", where: "Arc" });
+  }
   return out;
 }
 
@@ -136,7 +149,17 @@ export const PayoutPanel: React.FC<{
   const d = status?.dispute;
   const disputed = !!d || local?.kind === "disputed";
   const trail = trailOf(status);
-  const final = payout.to === "buyer" ? `${amount} to you` : payout.to === "shop" ? `${amount} to the shop` : "Still in escrow";
+  // money has moved only once the chain says settled; a closed window waits for the shop to collect
+  const settled = status?.stage === "settled";
+  const final = !settled
+    ? status?.stage === "window-closed"
+      ? "Waiting for the shop to collect"
+      : "Still in escrow"
+    : payout.to === "buyer"
+      ? `${amount} to you`
+      : payout.to === "shop"
+        ? `${amount} to the shop`
+        : "Still in escrow";
   return (
     <>
       <Result $tone={payout.tone === "ok" ? "ok" : undefined} aria-labelledby="payout-h" data-testid="payout-panel">
@@ -191,7 +214,7 @@ export const PayoutPanel: React.FC<{
           <li aria-hidden="true" className="sep">
             <Icon.right />
           </li>
-          <li className={payout.to === "pending" ? undefined : "final"}>{final}</li>
+          <li className={settled && payout.to !== "pending" ? "final" : undefined}>{final}</li>
         </Trail>
       </Section>
     </>

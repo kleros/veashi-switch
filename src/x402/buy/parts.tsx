@@ -14,7 +14,11 @@ export const arcAddress = (address: string) => `${X402.arcExplorerUrl}/address/$
 export const ipfsLink = (uri: string) => `${X402.ipfsGateway}${uri.startsWith("/") ? uri : `/${uri}`}`;
 
 /** An outside link that says where it goes. */
-export const Ext: React.FC<{ href: string; children: React.ReactNode; "data-testid"?: string }> = ({ href, children, ...rest }) => (
+export const Ext: React.FC<{ href: string; children: React.ReactNode; "data-testid"?: string }> = ({
+  href,
+  children,
+  ...rest
+}) => (
   <ExtA href={href} target="_blank" rel="noreferrer" {...rest}>
     <span>{children}</span>
     <Icon.external />
@@ -49,7 +53,11 @@ export interface StepNotes {
   4?: string;
 }
 
-export const Steps: React.FC<{ current: BuyStep; notes?: StepNotes; finished?: boolean }> = ({ current, notes = {}, finished }) => (
+export const Steps: React.FC<{ current: BuyStep; notes?: StepNotes; finished?: boolean }> = ({
+  current,
+  notes = {},
+  finished,
+}) => (
   <StepsBox aria-label="Buy a test picture: progress" data-testid="buy-steps">
     <p className="count">
       Step {current} of 4{finished ? " · done" : ""}
@@ -59,7 +67,11 @@ export const Steps: React.FC<{ current: BuyStep; notes?: StepNotes; finished?: b
         const done = n < current || (finished && n === current);
         const note = done ? notes[n] : undefined;
         return (
-          <li key={n} aria-current={n === current ? "step" : undefined} className={done ? "done" : n === current ? "now" : undefined}>
+          <li
+            key={n}
+            aria-current={n === current ? "step" : undefined}
+            className={done ? "done" : n === current ? "now" : undefined}
+          >
             <span className="n" aria-hidden="true">
               {done ? <Icon.check /> : n}
             </span>

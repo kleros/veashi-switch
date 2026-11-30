@@ -27,8 +27,11 @@ export interface ArcWallet {
 /** A switch or connect error in a sentence. */
 export function walletProblem(e: unknown, action: "connect" | "switch"): string {
   if (isWalletRefusal(e))
-    return action === "connect" ? "The connection was cancelled in your wallet." : "The switch to Arc Testnet was cancelled in your wallet.";
-  if (isUnknownChain(e)) return "Your wallet does not know Arc Testnet and did not add it. Add the network in your wallet, then try again.";
+    return action === "connect"
+      ? "The connection was cancelled in your wallet."
+      : "The switch to Arc Testnet was cancelled in your wallet.";
+  if (isUnknownChain(e))
+    return "Your wallet does not know Arc Testnet and did not add it. Add the network in your wallet, then try again.";
   if (/provider not found|no provider/i.test(String(e))) return "No browser wallet found. Install one to buy the picture.";
   return firstLine(e);
 }

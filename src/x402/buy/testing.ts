@@ -63,7 +63,11 @@ export const PICTURE_URL = `${SHOP_ORIGIN}/.netlify/functions/x402-picture`;
 export const AUTHORIZE_TX = `0x${"ab".repeat(32)}` as Hex;
 
 /** The 402 the demo shop sends, as the live run of 1 Dec sent it, for `sha256` and the given changes to its offer. */
-export function paymentRequired(sha256: string, accept: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): PaymentRequired {
+export function paymentRequired(
+  sha256: string,
+  accept: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
+): PaymentRequired {
   return {
     x402Version: 2,
     error: "Payment required",
@@ -120,7 +124,8 @@ export function fakeShop({ required, deliver, dropPaid }: FakeShopOptions) {
     const req = new Request(input, init);
     requests.push(req);
     const signature = req.headers.get("PAYMENT-SIGNATURE");
-    if (!signature) return new Response("{}", { status: 402, headers: { "PAYMENT-REQUIRED": encodePaymentRequiredHeader(required) } });
+    if (!signature)
+      return new Response("{}", { status: 402, headers: { "PAYMENT-REQUIRED": encodePaymentRequiredHeader(required) } });
     payments.push(decodePaymentSignatureHeader(signature));
     if (dropPaid) throw new TypeError("Failed to fetch");
     if (!("file" in deliver)) return new Response(deliver.body ?? "", { status: deliver.status });

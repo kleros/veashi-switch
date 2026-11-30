@@ -62,7 +62,13 @@ async function reasonOf(response: Response): Promise<string> {
 }
 
 /** The `pinFolder` for `klerosX402GatewayClient.dispute`: one signature, one POST. */
-export function shopFolderPinner({ paymentHash, signMessage, url, fetch: fetchFn = fetch, onPhase }: ShopPinnerOptions): FolderPinner {
+export function shopFolderPinner({
+  paymentHash,
+  signMessage,
+  url,
+  fetch: fetchFn = fetch,
+  onPhase,
+}: ShopPinnerOptions): FolderPinner {
   return async (files) => {
     const agreement = files.find((f) => f.name === AGREEMENT_FILE_NAME);
     const delivered = files.find((f) => f.name !== AGREEMENT_FILE_NAME);
@@ -81,7 +87,11 @@ export function shopFolderPinner({ paymentHash, signMessage, url, fetch: fetchFn
     };
     let response: Response;
     try {
-      response = await fetchFn(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      response = await fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
     } catch (e) {
       throw new ShopError(`The pin service does not answer. Nothing was sent to the chain.\n${String(e)}`);
     }
@@ -89,7 +99,9 @@ export function shopFolderPinner({ paymentHash, signMessage, url, fetch: fetchFn
       throw new ShopError(`The pin service refused the files: ${await reasonOf(response)}. Nothing was sent to the chain.`);
     const json = (await response.json().catch(() => ({}))) as { uri?: unknown };
     if (typeof json.uri !== "string" || !/^\/ipfs\/[A-Za-z0-9]+\/?$/.test(json.uri))
-      throw new ShopError(`The pin service answered without a folder address. Nothing was sent to the chain.\n${JSON.stringify(json)}`);
+      throw new ShopError(
+        `The pin service answered without a folder address. Nothing was sent to the chain.\n${JSON.stringify(json)}`,
+      );
     onPhase?.("check");
     return json.uri;
   };

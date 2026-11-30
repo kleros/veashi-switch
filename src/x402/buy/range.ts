@@ -38,7 +38,8 @@ export async function blockBefore(client: Blocks, since: bigint, floor: bigint):
   if (head.number === null || head.number <= floor) return floor;
   const sampleNumber = head.number - PACE_SPAN > floor ? head.number - PACE_SPAN : floor;
   const sample = await client.getBlock({ blockNumber: sampleNumber });
-  let at = estimateBlock({ number: head.number, timestamp: head.timestamp }, { number: sampleNumber, timestamp: sample.timestamp }, since, floor);
+  const headAt = { number: head.number, timestamp: head.timestamp };
+  let at = estimateBlock(headAt, { number: sampleNumber, timestamp: sample.timestamp }, since, floor);
   let step = (head.number - at) / 4n + 100n;
   for (let i = 0; i < 12 && at > floor; i++) {
     const block = await client.getBlock({ blockNumber: at });

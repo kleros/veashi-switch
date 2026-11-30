@@ -177,7 +177,8 @@ export const CheckPanel: React.FC<{
         <Callout tone="err" title={`The file's SHA-256 does not match the one in the ${named}`} data-testid="verdict">
           <p>
             {offered.open
-              ? `The shop sent a different file. You can dispute: jurors compare the file you got with the hash in the ${named}.`
+              ? "The shop sent a different file. You can dispute: jurors compare the file you got with the hash in " +
+                `the ${named}.`
               : `The shop sent a different file than the ${named} names.`}
           </p>
         </Callout>
@@ -186,7 +187,8 @@ export const CheckPanel: React.FC<{
         <Callout tone="ok" title={`The file matches the ${named}`} data-testid="verdict">
           <p>
             {offered.open
-              ? `Its SHA-256 is the one the ${named} names. Pay the shop now, or wait and the shop gets it when the window closes.`
+              ? `Its SHA-256 is the one the ${named} names. ` +
+                "Pay the shop now, or wait and the shop gets it when the window closes."
               : `Its SHA-256 is the one the ${named} names.`}
           </p>
         </Callout>

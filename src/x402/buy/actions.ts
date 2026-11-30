@@ -11,7 +11,13 @@ import type { PaymentRecord } from "./store";
 /** The part of the SDK's gateway client these moves use: a test passes a fake. */
 export interface BuyerClient {
   payerAccept(paymentHash: Hex): Promise<Hex>;
-  dispute(args: GatewayDisputeArgs): Promise<{ hash: Hex; disputeID: bigint; disputedAmount: bigint; agreementURI: string; arbitrationCost: bigint }>;
+  dispute(args: GatewayDisputeArgs): Promise<{
+    hash: Hex;
+    disputeID: bigint;
+    disputedAmount: bigint;
+    agreementURI: string;
+    arbitrationCost: bigint;
+  }>;
 }
 
 export function buyerClient(walletClient: ArcWalletClient): BuyerClient {
@@ -72,6 +78,7 @@ export async function releasePayment(
   const hash = await client.payerAccept(paymentHash);
   onPhase("mining", hash);
   const receipt = await chain.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new ShopError(`The release transaction failed on Arc.\nTransaction ${hash} reverted.`);
+  if (receipt.status !== "success")
+    throw new ShopError(`The release transaction failed on Arc.\nTransaction ${hash} reverted.`);
   return hash;
 }

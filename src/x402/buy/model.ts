@@ -67,14 +67,22 @@ export function offeredMoves(
   const payer = p!.paymentInfo.payer as Address;
   if (!account) return { open, release: false, dispute: false, reason: "Connect the wallet that paid to release or dispute." };
   if (!isAddressEqual(account, payer))
-    return { open, release: false, dispute: false, reason: `Only the wallet that paid (${payer}) can release or dispute this payment.` };
-  if (!onArc) return { open, release: false, dispute: false, reason: "Switch your wallet to Arc Testnet to release or dispute." };
+    return {
+      open,
+      release: false,
+      dispute: false,
+      reason: `Only the wallet that paid (${payer}) can release or dispute this payment.`,
+    };
+  if (!onArc)
+    return { open, release: false, dispute: false, reason: "Switch your wallet to Arc Testnet to release or dispute." };
   if (!hasFiles)
     return {
       open,
       release: true,
       dispute: false,
-      reason: "This browser does not hold the file you received for this payment, so it cannot open a dispute. Open it in the browser you bought with.",
+      reason:
+        "This browser does not hold the file you received for this payment, so it cannot open a dispute. " +
+        "Open it in the browser you bought with.",
     };
   return { open, release: true, dispute: true, reason: null };
 }
@@ -195,13 +203,23 @@ export function payoutOf(status: KlerosX402PaymentStatus | undefined, local: Loc
       case "released-early":
         return { tone: "ok", title: "You paid the shop", body: `${amount} went to the shop when you released it.`, to: "shop" };
       case "captured":
-        return { tone: "ok", title: "The shop was paid", body: `${amount} went to the shop after the window closed.`, to: "shop" };
+        return {
+          tone: "ok",
+          title: "The shop was paid",
+          body: `${amount} went to the shop after the window closed.`,
+          to: "shop",
+        };
       case "refunded":
         return { tone: "ok", title: "The shop refunded you", body: `${amount} went back to your wallet.`, to: "buyer" };
       case "ruled": {
         const ruling = status.dispute?.ruling;
         if (ruling === 1n)
-          return { tone: "ok", title: "The court sided with you", body: `${amount} went back to your wallet on Arc.`, to: "buyer" };
+          return {
+            tone: "ok",
+            title: "The court sided with you",
+            body: `${amount} went back to your wallet on Arc.`,
+            to: "buyer",
+          };
         if (ruling === 2n)
           return { tone: "info", title: "The court sided with the shop", body: `${amount} went to the shop.`, to: "shop" };
         return {

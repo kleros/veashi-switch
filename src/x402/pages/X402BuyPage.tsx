@@ -100,8 +100,12 @@ function buyFailure(e: unknown): string {
   if (e instanceof ShopError) return firstLine(e);
   const line = firstLine(e);
   if (/no auth-capture payment/i.test(line))
-    return "The shop's offer is not one this page pays: it must go into the Kleros escrow on Arc, in USDC, for at most 0.01 USDC. Nothing was signed.";
-  if (/failed to fetch|network/i.test(line)) return "The demo shop does not answer. Check your connection and try again. Nothing was paid.";
+    return (
+      "The shop's offer is not one this page pays: it must go into the Kleros escrow on Arc, in USDC, for at most " +
+      "0.01 USDC. Nothing was signed."
+    );
+  if (/failed to fetch|network/i.test(line))
+    return "The demo shop does not answer. Check your connection and try again. Nothing was paid.";
   return `The purchase stopped: ${line}`;
 }
 
@@ -347,7 +351,8 @@ const PaymentFlow: React.FC<{
   );
   const moves = useMoves(paymentHash, wallet, moved);
 
-  const amountUnits = status?.payment?.authorizedAmount ?? (record?.receipt ? BigInt(record.receipt.paymentInfo.maxAmount) : X402.priceUnits);
+  const signedAmount = record?.receipt ? BigInt(record.receipt.paymentInfo.maxAmount) : X402.priceUnits;
+  const amountUnits = status?.payment?.authorizedAmount ?? signedAmount;
   const amount = usdc(amountUnits);
   const fee = terms ? nativeUsdc(terms.arbitrationCost) : null;
   const hasFiles = !!record?.agreement && !!record?.delivered;
@@ -357,12 +362,19 @@ const PaymentFlow: React.FC<{
     offered.reason = "The shop sent no file for this payment, so this page cannot open a dispute for it.";
   const step = stepOf(status, local);
   const payout = payoutOf(status, local, amount);
-  const settledLike = status?.stage === "settled" || status?.stage === "window-closed";
-  const notes: StepNotes = {
-    1: "paid",
-    2: local?.kind === "released" || status?.outcome === "released-early" ? "released" : status?.dispute || local?.kind === "disputed" ? "disputed" : "no dispute",
-    3: status?.dispute?.step === "executed" ? "ruled" : status?.stage === "settled" || status?.stage === "window-closed" ? "no case" : undefined,
-  };
+  const settled = status?.stage === "settled";
+  const found = !!status && status.stage !== "not-found";
+  const released = local?.kind === "released" || status?.outcome === "released-early";
+  const disputed = !!status?.dispute || local?.kind === "disputed";
+  const closed = settled || status?.stage === "window-closed";
+  // notes only for what Arc showed: nothing while loading or for a hash it does not know
+  const notes: StepNotes = found
+    ? {
+        1: "paid",
+        2: released ? "released" : disputed ? "disputed" : "no dispute",
+        3: status?.dispute?.step === "executed" ? "ruled" : closed && !disputed ? "no case" : undefined,
+      }
+    : {};
   // the Check panel stays while the buyer can act, while a move runs or shows its result, and as the record of the file
   const showCheck = step === 2 || moves.state.kind !== "idle" || hasFiles || offered.open;
   const loading = !status && !read.error;
@@ -383,7 +395,7 @@ const PaymentFlow: React.FC<{
         <ButtonLink to="/x402">Back to payments</ButtonLink>
       </PageHead>
       <Stack>
-        <Steps current={step} notes={notes} finished={step === 4 && settledLike} />
+        <Steps current={step} notes={notes} finished={step === 4 && settled} />
         {read.error && (
           <Callout tone="err" title="Arc did not answer" data-testid="status-error">
             <p>The payment could not be read: {read.error}</p>
@@ -512,7 +524,8 @@ const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean }> = ({ r
         <p>
           You signed it in this browser.{" "}
           {until && until.getTime() > Date.now()
-            ? `Your signature stays valid until ${until.toLocaleTimeString("en-GB")}; if no payment shows by then, nothing was taken.`
+            ? `Your signature stays valid until ${until.toLocaleTimeString("en-GB")}; ` +
+              "if no payment shows by then, nothing was taken."
             : "Your signature has expired, so nothing more can be taken with it."}{" "}
           This page reads Arc again every few seconds.
         </p>

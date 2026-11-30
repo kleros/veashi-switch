@@ -24,7 +24,10 @@ const OFFERED_HASH = /SHA-256 of the file: ([0-9a-fA-F]{64})/;
 export function readAgreement(agreement: Uint8Array): AgreementOffer {
   try {
     const parsed = JSON.parse(new TextDecoder().decode(agreement)) as {
-      paymentRequired?: { resource?: { description?: unknown; mimeType?: unknown }; accepts?: { amount?: unknown; payTo?: unknown }[] };
+      paymentRequired?: {
+        resource?: { description?: unknown; mimeType?: unknown };
+        accepts?: { amount?: unknown; payTo?: unknown }[];
+      };
     };
     const resource = parsed.paymentRequired?.resource;
     const first = parsed.paymentRequired?.accepts?.[0];

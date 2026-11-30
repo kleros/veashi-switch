@@ -88,7 +88,10 @@ export const BuyPanel: React.FC<{
           </p>
           {offer.state === "ready" ? (
             <p className="hash">
-              SHA-256 <span className="mono" title={offer.value.sha256}>{`${offer.value.sha256.slice(0, 8)}…${offer.value.sha256.slice(-8)}`}</span>
+              SHA-256{" "}
+              <span className="mono" title={offer.value.sha256}>
+                {`${offer.value.sha256.slice(0, 8)}…${offer.value.sha256.slice(-8)}`}
+              </span>
             </p>
           ) : offer.state === "loading" ? (
             <Loader label="Reading the shop's offer…" />
@@ -109,7 +112,9 @@ export const BuyPanel: React.FC<{
           </div>
           <div>
             <dt>Court</dt>
-            <dd>{t?.court != null ? `Kleros court ${t.court}, ${t.jurors} jurors` : terms.state === "loading" ? "…" : "Unknown"}</dd>
+            <dd>
+              {t?.court != null ? `Kleros court ${t.court}, ${t.jurors} jurors` : terms.state === "loading" ? "…" : "Unknown"}
+            </dd>
           </div>
           <div>
             <dt>Dispute fee</dt>
@@ -191,7 +196,9 @@ export const BuyPanel: React.FC<{
           </div>
         </li>
         <li className={funds === "enough" || funds === "picture-only" ? "ok" : "todo"}>
-          <span className="mark" aria-hidden="true">{funds === "enough" || funds === "picture-only" ? <Icon.check /> : "3"}</span>
+          <span className="mark" aria-hidden="true">
+            {funds === "enough" || funds === "picture-only" ? <Icon.check /> : "3"}
+          </span>
           <div>
             <span className="k">Test USDC</span>
             {!wallet.address || !wallet.onArc ? (

@@ -14,16 +14,27 @@ import { firstLine, isWalletRefusal } from "./walletErrors";
 export type MoveState =
   | { kind: "idle" }
   | { kind: "release"; phase: ReleasePhase; hash?: Hex; done?: boolean; error?: string }
-  | { kind: "dispute"; phase: DisputePhase; hash?: Hex; disputeID?: bigint; agreementURI?: string; done?: boolean; error?: string };
+  | {
+      kind: "dispute";
+      phase: DisputePhase;
+      hash?: Hex;
+      disputeID?: bigint;
+      agreementURI?: string;
+      done?: boolean;
+      error?: string;
+    };
 
 /** What a failed move did, in a sentence: nothing sent, or a transaction that may have run. */
 export function moveFailure(e: unknown, kind: "release" | "dispute", phase: ReleasePhase | DisputePhase, hash?: Hex): string {
   if (isWalletRefusal(e)) {
-    if (kind === "dispute" && phase === "sign") return "You declined the signature in your wallet. Nothing was pinned and nothing was paid.";
+    if (kind === "dispute" && phase === "sign")
+      return "You declined the signature in your wallet. Nothing was pinned and nothing was paid.";
     return "You declined it in your wallet. Nothing was sent.";
   }
-  if (hash)
-    return `${kind === "release" ? "The release" : "The dispute"} transaction did not go through on Arc: ${firstLine(e)} Check it on the explorer before you try again.`;
+  if (hash) {
+    const what = kind === "release" ? "The release" : "The dispute";
+    return `${what} transaction did not go through on Arc: ${firstLine(e)} Check it on the explorer before you try again.`;
+  }
   if (kind === "dispute" && (phase === "pin" || phase === "check" || phase === "sign")) return `${firstLine(e)}`;
   return `Nothing was sent: ${firstLine(e)}`;
 }
@@ -82,7 +93,8 @@ export function useMoves(paymentHash: Hex, wallet: ArcWallet, onMoved: (move: Lo
           },
         );
         const opened = await buyerClient(hooked).dispute(disputeArgs(record, disputedAmount, pinFolder));
-        setState({ kind: "dispute", phase: "mining", hash: opened.hash, disputeID: opened.disputeID, agreementURI: opened.agreementURI, done: true });
+        const { disputeID, agreementURI } = opened;
+        setState({ kind: "dispute", phase: "mining", hash: opened.hash, disputeID, agreementURI, done: true });
         onMoved({ kind: "disputed", hash: opened.hash, disputeID: opened.disputeID });
       } catch (e) {
         setState({ kind: "dispute", phase, hash, error: moveFailure(e, "dispute", phase, hash) });
