@@ -1,7 +1,15 @@
 // The small pieces: the offer check, the hash check, the browser store's merge, wallet error codes, the costs.
 import { describe, expect, it } from "vitest";
 import { encodeAbiParameters, type Hex } from "viem";
-import { DISPUTE_GAS_ALLOWANCE, decodeExtraData, fundsFor, readDisputeTerms, unitsToWei } from "./costs";
+import {
+  DISPUTE_GAS_ALLOWANCE,
+  decodeExtraData,
+  disputeFundsFor,
+  fundsFor,
+  readDisputeTerms,
+  shortfallFor,
+  unitsToWei,
+} from "./costs";
 import { checkFile, readAgreement, sha256Hex } from "./hash";
 import { fetchOffer, parseOffer, ShopError, shopUrl } from "./shop";
 import { memoryStore } from "./store";
@@ -135,5 +143,24 @@ describe("costs", () => {
     expect(fundsFor(price, 10_000n, fee)).toBe("picture-only");
     expect(fundsFor(price + fee + DISPUTE_GAS_ALLOWANCE, 10_000n, fee)).toBe("enough");
     expect(fundsFor(10n ** 20n, 10_000n, null)).toBe("picture-only");
+  });
+
+  it("covers the measured gas of a real dispute (0.0155 USDC)", () => {
+    expect(DISPUTE_GAS_ALLOWANCE).toBeGreaterThanOrEqual(618_716n * 25_000_000_000n);
+  });
+
+  it("names the real shortfall for a picture and a dispute, not the whole fee", () => {
+    const fee = 2_545_000_000_000_000_000n;
+    const oneUsdc = 10n ** 18n;
+    expect(shortfallFor(oneUsdc, 10_000n, fee)).toBe(unitsToWei(10_000n) + fee + DISPUTE_GAS_ALLOWANCE - oneUsdc);
+    expect(shortfallFor(10n ** 20n, 10_000n, fee)).toBe(0n);
+  });
+
+  it("after buying, asks only for the fee and gas: the price already left the wallet", () => {
+    const fee = 2_545_000_000_000_000_000n;
+    expect(disputeFundsFor(fee + DISPUTE_GAS_ALLOWANCE, fee)).toBe("enough");
+    expect(disputeFundsFor(fee + DISPUTE_GAS_ALLOWANCE - 1n, fee)).toBe("picture-only");
+    expect(disputeFundsFor(null, fee)).toBe("unknown");
+    expect(disputeFundsFor(10n ** 20n, null)).toBe("unknown");
   });
 });

@@ -11,7 +11,7 @@ import { X402 } from "../config";
 import { buyPicture } from "../buy/buy";
 import { BuyPanel, nativeUsdc, usdc, type BuyPhase, type Load } from "../buy/BuyPanel";
 import { CheckPanel } from "../buy/CheckPanel";
-import { fundsFor, readBalance, readDisputeTerms, type DisputeTerms } from "../buy/costs";
+import { disputeFundsFor, fundsFor, readBalance, readDisputeTerms, type DisputeTerms } from "../buy/costs";
 import { checkFile, readAgreement } from "../buy/hash";
 import {
   caseShort,
@@ -58,21 +58,35 @@ function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList): [Load<T
   return [state, () => setAttempt((a) => a + 1)];
 }
 
+export interface BalanceRead {
+  /** The last balance read, native USDC (18 decimals); null until one answered. */
+  value: bigint | null;
+  /** Set while the latest read failed: `value`, if any, is from an earlier read and decides nothing. */
+  error: string | null;
+  retry(): void;
+}
+
 /** The visitor's native USDC on Arc, read again every 15 s (the faucet takes a moment) and when asked. */
-function useBalance(wallet: ArcWallet): [bigint | null, () => void] {
-  const [balance, setBalance] = useState<bigint | null>(null);
+function useBalance(wallet: ArcWallet): BalanceRead {
+  const [value, setValue] = useState<bigint | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const address = wallet.onArc ? wallet.address : null;
   useEffect(() => {
-    setBalance(null);
+    setValue(null);
+    setError(null);
   }, [address]);
   useEffect(() => {
     if (!address) return;
     let live = true;
     const read = () =>
       readBalance(address).then(
-        (b) => live && setBalance(b),
-        () => {}, // keep the last balance; the next read may answer
+        (b) => {
+          if (!live) return;
+          setValue(b);
+          setError(null);
+        },
+        (e: unknown) => live && setError(firstLine(e)),
       );
     void read();
     const id = window.setInterval(read, 15_000);
@@ -81,8 +95,13 @@ function useBalance(wallet: ArcWallet): [bigint | null, () => void] {
       window.clearInterval(id);
     };
   }, [address, tick]);
-  return [balance, () => setTick((t) => t + 1)];
+  const retry = useCallback(() => setTick((t) => t + 1), []);
+  return { value, error, retry };
 }
+
+/** The balance that may decide what the page offers: none while unread or while its latest read failed. */
+const currentBalance = (wallet: ArcWallet, balance: BalanceRead) =>
+  wallet.address && wallet.onArc && !balance.error ? balance.value : null;
 
 /** A clock for the window's countdown: re-renders every second while `on`. */
 function useNow(on: boolean): number {
@@ -116,10 +135,12 @@ export const X402BuyPage: React.FC = () => {
   const wallet = useArcWallet();
   const [offer, retryOffer] = useLoad(() => fetchOffer(), []);
   const [terms, retryTerms] = useLoad(() => readDisputeTerms(), []);
-  const [balance, rereadBalance] = useBalance(wallet);
+  const balance = useBalance(wallet);
   const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
   const fee = terms.state === "ready" ? terms.value.arbitrationCost : null;
-  const funds = fundsFor(wallet.address && wallet.onArc ? balance : null, price, fee);
+  const funds = fundsFor(currentBalance(wallet, balance), price, fee);
+  // After buying, the price has left the wallet: a dispute needs the fee and its gas only.
+  const disputeFunds = disputeFundsFor(currentBalance(wallet, balance), fee);
 
   return (
     <Shell data-testid="x402-buy">
@@ -129,8 +150,10 @@ export const X402BuyPage: React.FC = () => {
           paymentHash={paymentHash}
           wallet={wallet}
           terms={terms.state === "ready" ? terms.value : null}
-          funds={funds}
-          onMoved={rereadBalance}
+          termsError={terms.state === "error" ? terms.message : null}
+          retryTerms={retryTerms}
+          funds={disputeFunds}
+          onMoved={balance.retry}
         />
       ) : (
         <BuyStep
@@ -152,7 +175,7 @@ const BuyStep: React.FC<{
   wallet: ArcWallet;
   offer: Load<ShopOffer>;
   terms: Load<DisputeTerms>;
-  balance: bigint | null;
+  balance: BalanceRead | null;
   funds: ReturnType<typeof fundsFor>;
   retryOffer(): void;
   retryTerms(): void;
@@ -266,9 +289,12 @@ const PaymentFlow: React.FC<{
   paymentHash: Hex;
   wallet: ArcWallet;
   terms: DisputeTerms | null;
+  termsError: string | null;
+  retryTerms(): void;
+  /** Whether the wallet pays a dispute now: the fee and its gas (disputeFundsFor). */
   funds: ReturnType<typeof fundsFor>;
   onMoved(): void;
-}> = ({ paymentHash, wallet, terms, funds, onMoved }) => {
+}> = ({ paymentHash, wallet, terms, termsError, retryTerms, funds, onMoved }) => {
   const [record, setRecord] = useState<PaymentRecord | undefined>();
   const [recordRead, setRecordRead] = useState(false);
   const [read, setRead] = useState<StatusRead>({ readAt: 0 });
@@ -440,6 +466,8 @@ const PaymentFlow: React.FC<{
             noFile={noFile}
             offered={offered}
             terms={terms}
+            termsError={termsError}
+            onRetryTerms={retryTerms}
             funds={funds}
             move={moves.state}
             wallet={wallet}

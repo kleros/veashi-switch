@@ -87,13 +87,33 @@ export const CheckPanel: React.FC<{
   noFile: boolean;
   offered: Offered;
   terms: DisputeTerms | null;
+  /** Why the court fee could not be read, when it could not. */
+  termsError?: string | null;
+  onRetryTerms?(): void;
+  /** Whether the wallet pays the court fee and the dispute's gas now (the price already left it). */
   funds: Funds;
   move: MoveState;
   wallet: ArcWallet;
   onRelease(): void;
   onDispute(): void;
   onBack(): void;
-}> = ({ amount, record, check, offeredSha, noFile, offered, terms, funds, move, wallet, onRelease, onDispute, onBack }) => {
+}> = ({
+  amount,
+  record,
+  check,
+  offeredSha,
+  noFile,
+  offered,
+  terms,
+  termsError,
+  onRetryTerms,
+  funds,
+  move,
+  wallet,
+  onRelease,
+  onDispute,
+  onBack,
+}) => {
   const delivered = record?.delivered;
   const arrivedUrl = useObjectUrl(delivered?.file, delivered?.type);
   const fee = terms ? nativeUsdc(terms.arbitrationCost) : "the court fee";
@@ -255,8 +275,14 @@ export const CheckPanel: React.FC<{
                 )}
                 {!offered.reason && cannotPayFee && (
                   <p className="why" data-testid="moves-why">
-                    A dispute needs {fee} plus gas, more than this wallet holds.{" "}
+                    A dispute needs {fee} plus about 0.03 USDC of gas, more than this wallet holds now.{" "}
                     <Ext href={X402.faucetUrl}>Get test USDC</Ext>
+                  </p>
+                )}
+                {offered.dispute && !terms && termsError && (
+                  <p className="why" data-testid="terms-error">
+                    The court fee could not be read: {termsError}{" "}
+                    {onRetryTerms && <LibButton small variant="secondary" type="button" text="Read it again" onClick={onRetryTerms} />}
                   </p>
                 )}
               </div>

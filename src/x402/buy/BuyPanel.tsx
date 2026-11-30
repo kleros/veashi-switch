@@ -7,7 +7,7 @@ import { Callout, Icon, LibButton } from "../../components/ui";
 import { Loader } from "../../components/Loader";
 import { formatAmount, formatBalance, shortAddress } from "../../components/format";
 import { X402 } from "../config";
-import type { DisputeTerms, Funds } from "./costs";
+import { shortfallFor, type DisputeTerms, type Funds } from "./costs";
 import { formatDuration } from "./model";
 import { ActionBar, arcAddress, Ext, Facts, Phases, Section, type PhaseRow } from "./parts";
 import type { ShopOffer } from "./shop";
@@ -37,7 +37,8 @@ export const BuyPanel: React.FC<{
   offer: Load<ShopOffer>;
   terms: Load<DisputeTerms>;
   wallet: ArcWallet;
-  balance: bigint | null;
+  /** The visitor's balance read, null until connected on Arc. */
+  balance: { value: bigint | null; error: string | null; retry(): void } | null;
   funds: Funds;
   phase: BuyPhase;
   error: string | null;
@@ -54,7 +55,9 @@ export const BuyPanel: React.FC<{
     : !wallet.onArc
       ? "Switch your wallet to Arc Testnet first."
       : funds === "unknown"
-        ? "Reading your balance."
+        ? balance?.error
+          ? "Your balance could not be read. Read it again above."
+          : "Reading your balance."
         : funds === "empty"
           ? `Your wallet needs at least ${usdc(price)}. Get test USDC from the faucet first.`
           : offer.state !== "ready"
@@ -207,19 +210,29 @@ export const BuyPanel: React.FC<{
                   From <Ext href={X402.faucetUrl}>Circle's faucet</Ext>, on Arc Testnet
                 </span>
               </span>
-            ) : balance === null ? (
+            ) : balance?.error ? (
+              <span className="v" data-testid="balance-error">
+                {balance.value !== null && <b>{formatBalance(balance.value, 18, "USDC", 2)}</b>}
+                <span className="note">
+                  {balance.value !== null ? "an earlier read; the last one failed" : "Your balance could not be read"}
+                  {" · "}
+                  <LibButton small variant="secondary" type="button" text="Read it again" onClick={balance.retry} />
+                </span>
+              </span>
+            ) : balance?.value == null ? (
               <span className="v">
                 <Loader label="Reading your balance…" />
               </span>
             ) : (
               <span className="v" data-testid="balance">
-                <b>{formatBalance(balance, 18, "USDC", 2)}</b>
+                <b>{formatBalance(balance.value, 18, "USDC", 2)}</b>
                 <span className="note">
                   {funds === "enough"
                     ? "enough for a picture and a dispute"
                     : funds === "picture-only"
                       ? t
-                        ? `enough for the picture; a dispute needs ${nativeUsdc(t.arbitrationCost)} more`
+                        ? `enough for the picture; a dispute (${nativeUsdc(t.arbitrationCost)} plus gas) needs ` +
+                          `${nativeUsdc(shortfallFor(balance.value, price, t.arbitrationCost))} more`
                         : "enough for the picture"
                       : "not enough yet"}
                   {funds !== "enough" && (

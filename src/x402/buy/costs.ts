@@ -54,16 +54,34 @@ export const readBalance = (address: Address, client: Pick<typeof arcClient, "ge
 /** USDC base units (6 decimals, the ERC-20 view) in native units (18 decimals). */
 export const unitsToWei = (units: bigint) => units * 10n ** BigInt(18 - X402.usdcDecimals);
 
-/** A small allowance for the dispute transaction's own gas, paid in USDC on Arc. */
-export const DISPUTE_GAS_ALLOWANCE = 10n ** 16n; // 0.01 USDC
+/**
+ * An allowance for the dispute transaction's own gas, paid in USDC on Arc. The dispute of 1 Dec 2026 used 618,716 gas
+ * at 25 gwei, 0.0155 USDC; this leaves room for a dearer block.
+ */
+export const DISPUTE_GAS_ALLOWANCE = 3n * 10n ** 16n; // 0.03 USDC
 
 export type Funds = "unknown" | "empty" | "picture-only" | "enough";
 
-/** Whether a balance pays one picture, and a dispute on top: compared in wei, the unit the chain pays in. */
+/** Before buying: whether a balance pays one picture, and a dispute on top, compared in wei, the unit the chain pays in. */
 export function fundsFor(balanceWei: bigint | null, priceUnits: bigint, arbitrationCost: bigint | null): Funds {
   if (balanceWei === null) return "unknown";
   const price = unitsToWei(priceUnits);
   if (balanceWei < price) return "empty";
   if (arbitrationCost === null) return "picture-only";
   return balanceWei >= price + arbitrationCost + DISPUTE_GAS_ALLOWANCE ? "enough" : "picture-only";
+}
+
+/** How much more a wallet needs for one picture and a dispute, in wei; 0 when it has enough. */
+export function shortfallFor(balanceWei: bigint, priceUnits: bigint, arbitrationCost: bigint): bigint {
+  const need = unitsToWei(priceUnits) + arbitrationCost + DISPUTE_GAS_ALLOWANCE - balanceWei;
+  return need > 0n ? need : 0n;
+}
+
+/**
+ * After buying (the price already left the wallet): whether the balance pays the court fee and the dispute's gas.
+ * Unknown while the balance or the fee is unread, which never blocks the dispute: the wallet checks again on sending.
+ */
+export function disputeFundsFor(balanceWei: bigint | null, arbitrationCost: bigint | null): Funds {
+  if (balanceWei === null || arbitrationCost === null) return "unknown";
+  return balanceWei >= arbitrationCost + DISPUTE_GAS_ALLOWANCE ? "enough" : "picture-only";
 }
