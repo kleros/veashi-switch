@@ -181,7 +181,7 @@ X402_FUNCTIONS_PORT=5332 X402_APP_PORT=5331 bash scripts/x402-dev.sh
 # then open http://127.0.0.1:5331/x402
 ```
 
-The script holds no secret: the functions read `X402_FACILITATOR_KEY`, `PINATA_JWT` and `X402_CHEAT` from the environment it is started with. For browser tests without a wallet extension, also set `X402_TEST_SIGNER_PORT` and `X402_TEST_SIGNER_KEY` (a throwaway testnet key): the script then starts `scripts/x402-test-signer.ts`, a local wallet that signs only this demo's Arc payments, pin texts and transactions to the operator or USDC, and the dev server offers it as the connected wallet. A site build never includes it.
+The script holds no secret: the functions read `X402_FACILITATOR_KEY`, `PINATA_JWT` and `X402_CHEAT` from the environment it is started with. For browser tests without a wallet extension, also set `X402_TEST_SIGNER_PORT` and `X402_TEST_SIGNER_KEY` (a throwaway testnet key): the script then starts `scripts/x402-test-signer.ts`, a local wallet that signs only this demo's Arc payments, pin texts and transactions to the operator or USDC, and the dev server offers it as the wallet to connect (once `createWagmiConfig` in `src/data/index.ts` puts `x402DevConnectorsFromEnv()` before the injected connector). A site build never includes it.
 
 ## Origin
 

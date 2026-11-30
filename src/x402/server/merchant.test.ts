@@ -216,6 +216,10 @@ describe("a paid request through the real facilitator, on a fake Arc", () => {
     };
     const response = await buyer(tampered).buy();
     expect(response.status).toBe(402);
+    expect(decodePaymentResponseHeader(response.headers.get("PAYMENT-RESPONSE")!)).toMatchObject({
+      success: false,
+      errorReason: "invalid_auth_capture_evm_signature",
+    });
     expect(new Uint8Array(await response.arrayBuffer())).not.toEqual(LIT_BULB);
     expect(arc.writes).toEqual([]);
   });
@@ -224,6 +228,10 @@ describe("a paid request through the real facilitator, on a fake Arc", () => {
     const { shop } = shopOn(gasInUsdcUnits(gas.gasUsed, gas.effectiveGasPrice) + 1n);
     const response = await buyer(shop).buy();
     expect(response.status).toBe(402);
+    expect(decodePaymentResponseHeader(response.headers.get("PAYMENT-RESPONSE")!)).toMatchObject({
+      success: false,
+      errorReason: "invalid_auth_capture_evm_simulation_failed",
+    });
     expect(new Uint8Array(await response.arrayBuffer())).not.toEqual(LIT_BULB);
   });
 });

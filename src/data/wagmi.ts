@@ -1,7 +1,8 @@
 // The x402 demo's dev-only wallet: a wagmi connector over the browser reviewers' test signer
 // (scripts/x402-test-signer.ts), a JSON-RPC endpoint on 127.0.0.1 that signs only the demo's Arc payments, pin texts
 // and transactions. It exists only in `vite` dev with VITE_X402_TEST_SIGNER_URL set: never in a site build, where
-// import.meta.env.DEV is false and the URL is not even read.
+// import.meta.env.DEV is false and the bundler drops this code. (src/data/index.ts reads the whole import.meta.env, so
+// a build run with the variable set would still carry the URL string, unused; scripts/x402-dev.sh never builds.)
 import { injected, type CreateConnectorFn } from "wagmi";
 import type { EIP1193Provider } from "viem";
 
@@ -64,8 +65,8 @@ export function x402DevConnectors(vars: { dev: boolean; testSignerUrl?: string |
 }
 
 /**
- * This build's dev connectors, to put before the injected one. In a site build DEV is the constant false, so the
- * bundler drops the URL along with the rest.
+ * This build's dev connectors, to put before the injected one (src/data/index.ts createWagmiConfig). In a site build
+ * DEV is the constant false, so the bundler drops the connector.
  */
 export function x402DevConnectorsFromEnv(): CreateConnectorFn[] {
   if (!import.meta.env.DEV) return [];
