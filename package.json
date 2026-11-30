@@ -20,7 +20,7 @@
     "@kleros/ui-components-library": "^2.20.0",
     "@tanstack/react-query": "^5.69.0",
     "@x402/core": "2.32.0",
-    "@x402/evm": "2.32.0",
+    "@x402/evm": "patch:@x402/evm@npm%3A2.32.0#~/.yarn/patches/@x402-evm-npm-2.32.0-8e4eec348a.patch",
     "kleros-x402-sdk": "file:./vendor/kleros-x402-sdk-0.1.0.tgz",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -46,5 +46,8 @@
   "packageManager": "yarn@4.9.2",
   "engines": {
     "node": ">=20"
+  },
+  "resolutions": {
+    "@x402/evm@npm:^2.32.0": "patch:@x402/evm@npm%3A2.32.0#~/.yarn/patches/@x402-evm-npm-2.32.0-8e4eec348a.patch"
   }
 }

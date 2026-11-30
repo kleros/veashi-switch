@@ -1,0 +1,96 @@
+diff --git a/dist/cjs/auth-capture/facilitator/index.js b/dist/cjs/auth-capture/facilitator/index.js
+index f7b1b1b957dd1bce71948c4f2feedc06b3cd54a6..fb38b78d2edb730109a07b9a97ea215342579aa4 100644
+--- a/dist/cjs/auth-capture/facilitator/index.js
++++ b/dist/cjs/auth-capture/facilitator/index.js
+@@ -2067,7 +2067,7 @@ async function awaitCollectSettlement(store, pendingKey, tx, execution, customBa
+         }
+         return void 0;
+       },
+-      onSuccess: async () => {
++      onSuccess: async (receipt) => {
+         const { state, readFailed } = await readPaymentStateForBalances(
+           submitter,
+           paymentInfoHash,
+@@ -2106,7 +2106,8 @@ async function awaitCollectSettlement(store, pendingKey, tx, execution, customBa
+             after,
+             functionName,
+             settleAmount,
+-            fee
++            fee,
++            gasPaidInPaymentToken(network, paymentInfo.token, receipt)
+           )) {
+             return {
+               success: false,
+@@ -2674,8 +2675,22 @@ async function readCollectBalanceSnapshot(signer, token, payer, tokenStore, faci
+     return void 0;
+   }
+ }
+-function hasExpectedCollectBalanceChanges(before, after, functionName, amount, fee) {
+-  if (after.facilitator < before.facilitator || after.payer !== before.payer - amount) {
++/**
++ * Kleros x402 demo (veashi-switch), from kleros-x402 demo/x402-arc-gas-token.patch. Arc pays gas in USDC: its ERC-20
++ * at 0x3600…0000 reads the native balance in 6 decimals, so the facilitator's token balance drops by the gas it paid
++ * for the collect. Returns that gas in token units, rounded up, on Arc testnet for that token only, and 0 everywhere
++ * else.
++ */
++function gasPaidInPaymentToken(network, token, receipt) {
++  if (network !== "eip155:5042002" || String(token).toLowerCase() !== "0x3600000000000000000000000000000000000000") {
++    return 0n;
++  }
++  if (!receipt || receipt.gasUsed === void 0 || receipt.effectiveGasPrice === void 0) return 0n;
++  const unit = 10n ** 12n;
++  return (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice) + unit - 1n) / unit;
++}
++function hasExpectedCollectBalanceChanges(before, after, functionName, amount, fee, facilitatorGas = 0n) {
++  if (after.facilitator + facilitatorGas < before.facilitator || after.payer !== before.payer - amount) {
+     return false;
+   }
+   if (functionName === "authorize") {
+diff --git a/dist/esm/auth-capture/facilitator/index.mjs b/dist/esm/auth-capture/facilitator/index.mjs
+index d935b4a00f79ea1ed7203dc783e1a2fdee372cbe..7e3db76a2c87cdbfe4ad6e5a9b80f0c607a87655 100644
+--- a/dist/esm/auth-capture/facilitator/index.mjs
++++ b/dist/esm/auth-capture/facilitator/index.mjs
+@@ -994,7 +994,7 @@ async function awaitCollectSettlement(store, pendingKey, tx, execution, customBa
+         }
+         return void 0;
+       },
+-      onSuccess: async () => {
++      onSuccess: async (receipt) => {
+         const { state, readFailed } = await readPaymentStateForBalances(
+           submitter,
+           paymentInfoHash,
+@@ -1033,7 +1033,8 @@ async function awaitCollectSettlement(store, pendingKey, tx, execution, customBa
+             after,
+             functionName,
+             settleAmount,
+-            fee
++            fee,
++            gasPaidInPaymentToken(network, paymentInfo.token, receipt)
+           )) {
+             return {
+               success: false,
+@@ -1601,8 +1602,22 @@ async function readCollectBalanceSnapshot(signer, token, payer, tokenStore, faci
+     return void 0;
+   }
+ }
+-function hasExpectedCollectBalanceChanges(before, after, functionName, amount, fee) {
+-  if (after.facilitator < before.facilitator || after.payer !== before.payer - amount) {
++/**
++ * Kleros x402 demo (veashi-switch), from kleros-x402 demo/x402-arc-gas-token.patch. Arc pays gas in USDC: its ERC-20
++ * at 0x3600…0000 reads the native balance in 6 decimals, so the facilitator's token balance drops by the gas it paid
++ * for the collect. Returns that gas in token units, rounded up, on Arc testnet for that token only, and 0 everywhere
++ * else.
++ */
++function gasPaidInPaymentToken(network, token, receipt) {
++  if (network !== "eip155:5042002" || String(token).toLowerCase() !== "0x3600000000000000000000000000000000000000") {
++    return 0n;
++  }
++  if (!receipt || receipt.gasUsed === void 0 || receipt.effectiveGasPrice === void 0) return 0n;
++  const unit = 10n ** 12n;
++  return (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice) + unit - 1n) / unit;
++}
++function hasExpectedCollectBalanceChanges(before, after, functionName, amount, fee, facilitatorGas = 0n) {
++  if (after.facilitator + facilitatorGas < before.facilitator || after.payer !== before.payer - amount) {
+     return false;
+   }
+   if (functionName === "authorize") {
