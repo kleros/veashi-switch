@@ -7,6 +7,12 @@
   NODE_VERSION = "22"
   VITE_VEASHI_NETWORK = "testnet"
 
+# The x402 demo's merchant, offer and pin functions (see "x402 demo" in the README). Their secrets are site environment
+# variables, never in the repo: X402_FACILITATOR_KEY, PINATA_JWT; X402_CHEAT is optional.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
 # react-router uses real paths (/track/:id): every path that is not a file serves the app.
 [[redirects]]
   from = "/*"
