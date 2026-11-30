@@ -135,13 +135,14 @@ export function applyRpcOverrides(json: Record<string, unknown>, vars: Record<st
  * say). `VITE_VEASHI_RPC_<chainId>` is read for the chains config/testnet.json uses.
  */
 function buildVars(): Record<string, string | undefined> {
-  const env = import.meta.env;
+  // Each as `import.meta.env.NAME`: Vite replaces only that exact form by the value. A bare `import.meta.env` (kept in
+  // a variable, say) is replaced by the object of every VITE_ variable, which is how the dev signer URL reached a build.
   return {
-    VITE_VEASHI_FOREIGN_RPC: env.VITE_VEASHI_FOREIGN_RPC,
-    VITE_VEASHI_HOME_RPC: env.VITE_VEASHI_HOME_RPC,
-    VITE_VEASHI_RPC_84532: env.VITE_VEASHI_RPC_84532,
-    VITE_VEASHI_RPC_421614: env.VITE_VEASHI_RPC_421614,
-    VITE_VEASHI_RPC_5042002: env.VITE_VEASHI_RPC_5042002,
+    VITE_VEASHI_FOREIGN_RPC: import.meta.env.VITE_VEASHI_FOREIGN_RPC,
+    VITE_VEASHI_HOME_RPC: import.meta.env.VITE_VEASHI_HOME_RPC,
+    VITE_VEASHI_RPC_84532: import.meta.env.VITE_VEASHI_RPC_84532,
+    VITE_VEASHI_RPC_421614: import.meta.env.VITE_VEASHI_RPC_421614,
+    VITE_VEASHI_RPC_5042002: import.meta.env.VITE_VEASHI_RPC_5042002,
   };
 }
 
