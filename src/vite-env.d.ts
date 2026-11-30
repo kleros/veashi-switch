@@ -6,4 +6,6 @@ interface ImportMetaEnv {
   /** Optional https RPC overrides for a testnet build. */
   readonly VITE_VEASHI_FOREIGN_RPC?: string;
   readonly VITE_VEASHI_HOME_RPC?: string;
+  /** Dev only: the x402 browser reviewers' local test wallet (scripts/x402-test-signer.ts); never set on a site build. */
+  readonly VITE_X402_TEST_SIGNER_URL?: string;
 }

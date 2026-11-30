@@ -13,6 +13,7 @@ import {
   type ParsedDevnetEnv,
 } from "./env";
 import { SwitchError } from "./errors";
+import { x402DevConnectorsFromEnv } from "./wagmi";
 import { routeChains } from "./networks";
 import type { Address, SwitchData } from "./types";
 
@@ -171,7 +172,7 @@ function routesOf(env: DevnetEnv | NetworkEnv): ParsedDevnetEnv[] {
 export function createWagmiConfig(env: DevnetEnv | NetworkEnv): Config {
   const routes = routesOf(env);
   const chains = routeChains(routes) as [Chain, ...Chain[]];
-  const connectors: CreateConnectorFn[] = [injected({ shimDisconnect: true })];
+  const connectors: CreateConnectorFn[] = [...x402DevConnectorsFromEnv(), injected({ shimDisconnect: true })];
   // The anvil dev account, unlocked on the devnet: the mock connector forwards eth_sendTransaction to anvil.
   if (routes.some((r) => r.testWallet)) connectors.push(mock({ accounts: [DEV_ACCOUNT] }));
   const transports = Object.fromEntries(chains.map((c) => [c.id, http(c.rpcUrls.default.http[0])]));

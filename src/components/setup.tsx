@@ -83,6 +83,8 @@ function useActiveRouteId(state: SetupState | null): string | null {
   if (!state) return null;
   const routes = state.setup.routes;
   if (routes.length === 1) return routes[0].id;
+  // The x402 demo is paid on Arc: its pages judge the wallet against the Arc route.
+  if (pathname === "/x402" || pathname.startsWith("/x402/")) return routes.find((r) => r.id === "arc")?.id ?? null;
   return scoped ?? routeInPath(pathname, routes) ?? (pathname === "/" ? state.selectedId : null);
 }
 

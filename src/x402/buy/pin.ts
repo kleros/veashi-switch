@@ -2,6 +2,7 @@
 // sign what is pinned (EIP-191 personal_sign, free, no transaction) and has the site's pin function pin it, so no
 // Pinata key ever reaches the browser. The function checks the signer is the payer, the payment can be disputed, the
 // agreement hashes to the salt and the file is at most 2 MB, then answers `{ uri: "/ipfs/<cid>" }`.
+import { pinMessage as serverPinMessage } from "../server/pinMessage";
 import { keccak256, type Hex } from "viem";
 import { AGREEMENT_FILE_NAME, type FolderPinner } from "kleros-x402-sdk";
 import { sha256Hex } from "./hash";
@@ -12,15 +13,15 @@ export const MAX_DELIVERED_BYTES = 2 * 1024 * 1024;
 
 /**
  * The text the payer signs, byte for byte what the pin function (lane 4, `src/x402/server/pinMessage.ts`) checks:
- * lower-case hex everywhere, the payment hash and keccak256 with `0x`, the SHA-256 without. Kept here until the merge
- * dedupes the two.
+ * lower-case hex everywhere, the payment hash and keccak256 with `0x`, the SHA-256 without. Built by that module, with
+ * every part lower-cased here.
  */
 export function pinMessage(paymentHash: Hex, agreementKeccak256: Hex, deliveredSha256: string): string {
-  return (
-    `Pin the dispute files of x402 payment ${paymentHash.toLowerCase()}\n` +
-    `agreement keccak256 ${agreementKeccak256.toLowerCase()}\n` +
-    `delivered sha256 ${deliveredSha256.toLowerCase()}`
-  );
+  return serverPinMessage({
+    paymentHash: paymentHash.toLowerCase() as Hex,
+    agreementKeccak256: agreementKeccak256.toLowerCase() as Hex,
+    deliveredSha256: deliveredSha256.toLowerCase(),
+  });
 }
 
 /** Standard base64, in chunks so a 2 MB file does not overflow the argument list. */

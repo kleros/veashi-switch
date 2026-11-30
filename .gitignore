@@ -12,4 +12,5 @@ contracts/cache/
 # Yarn 4 (the release under .yarn/releases is committed)
 .yarn/*
 !.yarn/releases
+!.yarn/patches
 .pnp.*

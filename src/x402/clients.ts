@@ -25,4 +25,6 @@ export const x402Reader = klerosX402GatewayReader({
   homePublicClient: homeClient,
   deployments: x402Deployments,
   logPaging: { maxRange: 9_999n },
+  // publicnode (Arbitrum Sepolia) refuses getLogs over 50,000 blocks.
+  homeLogPaging: { maxRange: 49_999n },
 });
