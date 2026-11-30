@@ -1,7 +1,7 @@
 // Step 2: what was promised next to what arrived, the hash verdict, and the buyer's two moves while the window is
 // open: release (pay the shop now) or dispute (pin the files, pay the court fee, send the case). Each move says what
 // the wallet will ask before it opens, then shows its phases, and stays on screen after it finished.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import type { Hex } from "viem";
 import { Callout, LibButton } from "../../components/ui";
@@ -31,9 +31,10 @@ function useObjectUrl(file: Uint8Array | undefined, type: string | undefined): s
   return url;
 }
 
-const RELEASE_ROWS: { key: ReleasePhase; text: string }[] = [
-  { key: "confirm", text: "Confirm the release in your wallet" },
-  { key: "mining", text: "Waiting for Arc to confirm it" },
+/** Each phase as an instruction while it is ahead or under way, and as what happened once it is done. */
+const RELEASE_ROWS: { key: ReleasePhase; text: string; done: string }[] = [
+  { key: "confirm", text: "Confirm the release in your wallet", done: "Release confirmed in your wallet" },
+  { key: "mining", text: "Waiting for Arc to confirm it", done: "Released on Arc" },
 ];
 
 export function releaseRows(state: Extract<MoveState, { kind: "release" }>): PhaseRow[] {
@@ -44,19 +45,23 @@ export function releaseRows(state: Extract<MoveState, { kind: "release" }>): Pha
     return {
       key: r.key,
       state: failed ? "failed" : done ? "done" : i === at ? "now" : "todo",
-      text: state.done && r.key === "mining" ? "Released on Arc" : r.text,
+      text: done && !failed ? r.done : r.text,
       extra: r.key === "mining" && state.hash ? <TxLink hash={state.hash} /> : undefined,
     };
   });
 }
 
 export function disputeRows(state: Extract<MoveState, { kind: "dispute" }>, fee: string): PhaseRow[] {
-  const rows: { key: DisputePhase; text: string }[] = [
-    { key: "sign", text: "Sign the pin request in your wallet (free)" },
-    { key: "pin", text: "Pinning the agreement and your file for the jurors" },
-    { key: "check", text: "Reading the pinned files back, as jurors will (up to a minute)" },
-    { key: "confirm", text: `Confirm the dispute in your wallet: ${fee} court fee` },
-    { key: "mining", text: "Waiting for Arc to confirm it" },
+  const rows: { key: DisputePhase; text: string; done: string }[] = [
+    { key: "sign", text: "Sign the pin request in your wallet (free)", done: "Pin request signed" },
+    { key: "pin", text: "Pinning the agreement and your file for the jurors", done: "Agreement and file pinned for the jurors" },
+    {
+      key: "check",
+      text: "Reading the pinned files back, as jurors will (up to a minute)",
+      done: "Pinned files read back, as jurors will",
+    },
+    { key: "confirm", text: `Confirm the dispute in your wallet: ${fee} court fee plus gas`, done: `Dispute confirmed in your wallet: ${fee} court fee` },
+    { key: "mining", text: "Waiting for Arc to confirm it", done: "Dispute opened on Arc" },
   ];
   const at = rows.findIndex((r) => r.key === state.phase);
   return rows.map((r, i) => {
@@ -65,7 +70,7 @@ export function disputeRows(state: Extract<MoveState, { kind: "dispute" }>, fee:
     return {
       key: r.key,
       state: failed ? "failed" : done ? "done" : i === at ? "now" : "todo",
-      text: state.done && r.key === "mining" ? "Dispute opened on Arc" : r.text,
+      text: done && !failed ? r.done : r.text,
       extra:
         r.key === "mining" && state.hash ? (
           <TxLink hash={state.hash} />
@@ -124,6 +129,37 @@ export const CheckPanel: React.FC<{
   const cannotPayFee = offered.dispute && funds !== "enough" && funds !== "unknown";
   const showMoves = offered.open || move.kind !== "idle";
   const kb = useMemo(() => (delivered ? `${Math.max(1, Math.round(delivered.file.length / 1024))} KB` : ""), [delivered]);
+  // The release button says what it does, and claims the file is right only when the hash check says so.
+  const releaseText = verdict === "right" ? "It's right, pay the shop" : verdict === "wrong" ? "Pay the shop anyway" : "Release the payment to the shop";
+  const moved = move.kind !== "idle" && !!move.done;
+  // When a move starts its buttons go: focus moves to the phases, which say what the wallet and the chain do now.
+  const phasesRef = useRef<HTMLDivElement>(null);
+  const moving = move.kind !== "idle";
+  useEffect(() => {
+    if (moving) phasesRef.current?.focus();
+  }, [moving]);
+  const releaseButton = (
+    <LibButton
+      key="release"
+      variant={disputeFirst || noFile ? "secondary" : "primary"}
+      type="button"
+      text={releaseText}
+      disabled={!offered.release}
+      onClick={onRelease}
+      data-testid="release"
+    />
+  );
+  const disputeButton = (
+    <LibButton
+      key="dispute"
+      variant={disputeFirst ? "primary" : "secondary"}
+      type="button"
+      text={`Dispute · pay ${fee}`}
+      disabled={!offered.dispute || cannotPayFee}
+      onClick={onDispute}
+      data-testid="dispute"
+    />
+  );
 
   return (
     <Section aria-labelledby="check-h" data-testid="check-panel">
@@ -131,8 +167,8 @@ export const CheckPanel: React.FC<{
         <div>
           <h2 id="check-h">Check the file</h2>
           <p>
-            {offered.open
-              ? `${amount} is in escrow on Arc. If you do nothing, the shop gets it when the window closes.`
+            {offered.open && !moved
+              ? `${amount} is in escrow on Arc. If you do nothing, the shop can collect it once the window closes.`
               : "What the agreement promised, next to the file the shop sent."}
           </p>
         </div>
@@ -208,7 +244,7 @@ export const CheckPanel: React.FC<{
           <p>
             {offered.open
               ? `Its SHA-256 is the one the ${named} names. ` +
-                "Pay the shop now, or wait and the shop gets it when the window closes."
+                "Pay the shop now, or wait: the shop can collect it once the window closes."
               : `Its SHA-256 is the one the ${named} names.`}
           </p>
         </Callout>
@@ -230,8 +266,9 @@ export const CheckPanel: React.FC<{
                 </p>
                 <p style={{ marginTop: 8 }}>
                   <b>Dispute:</b> your wallet asks twice. First a free signature, so this site pins the agreement and the
-                  file you got for the jurors. Then one transaction that pays the {fee} court fee and sends the case to the
-                  court on Arbitrum. The fee is not returned, even if you win. The court then decides on the whole {amount}.
+                  file you got for the jurors. Then one transaction that pays the {fee} court fee, plus about 0.02 USDC of
+                  gas, and sends the case to the court on Arbitrum. The fee is not returned, even if you win. The court then
+                  decides on the whole {amount}.
                 </p>
                 {offered.reason && (
                   <p className="why" data-testid="moves-why">
@@ -286,27 +323,10 @@ export const CheckPanel: React.FC<{
                   </p>
                 )}
               </div>
-              <div className="moves">
-                <LibButton
-                  variant={disputeFirst ? "secondary" : "primary"}
-                  type="button"
-                  text="It's right, pay the shop"
-                  disabled={!offered.release}
-                  onClick={onRelease}
-                  data-testid="release"
-                />
-                <LibButton
-                  variant={disputeFirst ? "primary" : "secondary"}
-                  type="button"
-                  text={`Dispute · pay ${fee}`}
-                  disabled={!offered.dispute || cannotPayFee}
-                  onClick={onDispute}
-                  data-testid="dispute"
-                />
-              </div>
+              <div className="moves">{disputeFirst ? [disputeButton, releaseButton] : [releaseButton, disputeButton]}</div>
             </>
           ) : (
-            <div className="text">
+            <div className="text" ref={phasesRef} tabIndex={-1} aria-label="What happens now">
               <Phases
                 rows={move.kind === "release" ? releaseRows(move) : disputeRows(move, fee)}
                 data-testid={move.kind === "release" ? "release-phases" : "dispute-phases"}

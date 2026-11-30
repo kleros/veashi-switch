@@ -10,7 +10,11 @@ export type BuyStep = 1 | 2 | 3 | 4;
 export const STEP_NAMES: Record<BuyStep, string> = { 1: "Buy", 2: "Check the file", 3: "Court", 4: "Payout" };
 
 /** What this browser did to the payment, before the chain read shows it. */
-export type LocalMove = { kind: "released"; hash: Hex } | { kind: "disputed"; hash: Hex; disputeID: bigint } | null;
+export type LocalMove =
+  | { kind: "released"; hash: Hex }
+  /** `fee`: the arbitration cost the dispute transaction paid (native USDC, 18 decimals), as the SDK confirmed it. */
+  | { kind: "disputed"; hash: Hex; disputeID: bigint; fee?: bigint }
+  | null;
 
 /** The step to show: from the chain's stage, moved on at once by a move this browser just made. */
 export function stepOf(status: KlerosX402PaymentStatus | undefined, local: LocalMove): BuyStep {
@@ -113,6 +117,8 @@ export function loopProgress(step: KlerosX402DisputeStep | undefined): LoopProgr
     case undefined:
       return { done: 1, current: null, failed: null };
     case "sent":
+      // crossing over Axelar, between "Dispute sent" and the court: no node is being worked on yet
+      return { done: 2, current: null, failed: null };
     case "delivered":
       return { done: 2, current: 2, failed: null };
     case "case-open":
@@ -141,7 +147,7 @@ export function caseShort(step: KlerosX402DisputeStep | undefined): string {
     case "delivered":
       return "Disputed · waiting for the court case";
     case "case-open":
-      return "In court · jurors are deciding";
+      return "In court · the case is open";
     case "ruled":
       return "Ruled · the ruling is on its way to Arc";
     case "ruling-received":
@@ -164,7 +170,7 @@ export function caseLine(step: KlerosX402DisputeStep | undefined): string {
     case "delivered":
       return "Your dispute is on Arbitrum. Waiting for the court case to open.";
     case "case-open":
-      return "The court has the case. The jurors are deciding.";
+      return "The court has the case. Its page on Kleros Court shows where the jurors are.";
     case "ruled":
       return "The jurors ruled. The ruling is on its way back to Arc.";
     case "ruling-received":

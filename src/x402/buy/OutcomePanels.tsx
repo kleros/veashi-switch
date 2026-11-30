@@ -12,6 +12,13 @@ import { RouteLoop } from "./RouteLoop";
 
 export const paymentPath = (hash: Hex) => `/x402/payment/${hash}`;
 
+/**
+ * How a case reaches the court, in the words the payment page uses once the message is on Arbitrum: one sentence
+ * everywhere, which says who moves it no further than the chain shows.
+ */
+export const CROSSING_NOTE =
+  "The case crosses to Arbitrum over Axelar, then a delivery step on Arbitrum hands it to the court. On this testnet the delivery step can take a while.";
+
 /** The figure under each node of the loop, from what is known live. */
 export function loopSubs(o: {
   amount: string;
@@ -19,11 +26,14 @@ export function loopSubs(o: {
   court: bigint | null;
   jurors: bigint | null;
   caseNumber?: bigint;
+  /** The dispute was sent: its fee is paid, so the node speaks in the past. */
+  disputed?: boolean;
 }) {
   const court = o.court !== null ? `Kleros court ${o.court}` : "Kleros Court";
+  const fee = o.fee ?? "the court fee";
   return [
     `${o.amount} held`,
-    o.fee ? `you pay ${o.fee}` : "you pay the court fee",
+    o.disputed ? `you paid ${fee}` : `you pay ${fee}`,
     o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : court,
     o.jurors !== null ? `${o.jurors} jurors vote` : "jurors vote",
     "from the court",
@@ -51,28 +61,32 @@ export const CourtPanel: React.FC<{
     <Section aria-labelledby="court-h" data-testid="court-panel">
       <header>
         <div>
-          <h2 id="court-h">Where your case is</h2>
+          <h2 id="court-h" tabIndex={-1}>
+            Where your case is
+          </h2>
           <p data-testid="case-line">{caseLine(step)}</p>
         </div>
         <ButtonLink $primary to={paymentPath(paymentHash)} style={{ flex: "none" }} data-testid="follow-case">
           Follow the case
         </ButtonLink>
       </header>
-      {step === "sent" && (
+      {(step === undefined || step === "sent" || step === "delivered") && (
         <p className="why" data-testid="relay-note">
-          Waiting for the delivery step on Arbitrum. A relayer runs it; on this testnet it can take a while. You can close
-          this page and come back: the payment page follows every step.
+          {CROSSING_NOTE} You can close this page and come back: the payment page follows every step.
         </p>
       )}
       {failing && (
         <Callout tone="warn" title="The court could not open the case">
           <p>
-            The payment goes back to escrow with a short new window to dispute again. The court fee can be claimed back on
-            the payment page.
+            The payment goes back to escrow with a short new window to dispute again. The juror part of the court fee can
+            be refunded to you; the bridge part is not returned. This demo has no button for that refund yet.
           </p>
         </Callout>
       )}
-      <RouteLoop progress={progress} subs={loopSubs({ amount, fee, court, jurors, caseNumber: d?.caseNumber })} />
+      <RouteLoop
+        progress={progress}
+        subs={loopSubs({ amount, fee, court, jurors, caseNumber: d?.caseNumber, disputed: true })}
+      />
       <Facts $min={220} data-testid="case-facts">
         <div>
           <dt>Court case</dt>
@@ -167,7 +181,9 @@ export const PayoutPanel: React.FC<{
           {payout.tone === "ok" ? <Icon.check /> : <Icon.info />}
         </span>
         <div className="answer">
-          <h2 id="payout-h">{payout.title}</h2>
+          <h2 id="payout-h" tabIndex={-1}>
+            {payout.title}
+          </h2>
           <p className="big">{payout.body}</p>
           {disputed && fee && (
             <p>The {fee} dispute fee is not returned, also to a winner; that is a limit of this testnet demo.</p>

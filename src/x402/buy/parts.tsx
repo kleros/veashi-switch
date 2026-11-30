@@ -1,9 +1,8 @@
 // Small pieces the buy flow's panels share: the four-step progress, a facts list, explorer links, the phase list a
 // move shows while the wallet and the chain work. Built on the app's tokens and components (src/components/ui).
 import React from "react";
-import styled, { css } from "styled-components";
+import styled, { css, keyframes } from "styled-components";
 import type { Hex } from "viem";
-import { Loader } from "../../components/Loader";
 import { shortHash } from "../../components/format";
 import { Icon } from "../../components/ui";
 import { X402 } from "../config";
@@ -207,12 +206,18 @@ export const Phases: React.FC<{ rows: PhaseRow[]; "data-testid"?: string }> = ({
         <span className="mark" aria-hidden="true">
           {r.state === "done" ? <Icon.check /> : r.state === "failed" ? <Icon.close /> : <span className="dot" />}
         </span>
-        {r.state === "now" ? <Loader label={r.text} live={false} /> : <span>{r.text}</span>}
+        <span className="label">{r.text}</span>
         {r.extra && <span className="extra">{r.extra}</span>}
       </li>
     ))}
   </PhaseList>
 );
+
+/** The working row's dot breathes: the one moving thing in the list, so the eye finds the current step. */
+const phasePulse = keyframes`
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.5); opacity: 0.55; }
+`;
 
 const PhaseList = styled.ol`
   list-style: none;
@@ -220,13 +225,19 @@ const PhaseList = styled.ol`
   padding: 0;
   display: grid;
   gap: 10px;
+  /* One column of marks, one of text: a long label or its link wraps under itself, never under the mark. */
   li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 10px;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
+    gap: 2px 10px;
     min-height: 28px;
     color: var(--text-2);
+  }
+  li > .label,
+  li > .extra {
+    grid-column: 2;
+    padding-top: 1px;
   }
   li.done,
   li.now {
@@ -258,6 +269,12 @@ const PhaseList = styled.ol`
   li.now .dot {
     border-color: var(--purple-2);
     background: var(--purple-2);
+    animation: ${phasePulse} 1.6s var(--ease-out) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    li.now .dot {
+      animation: none;
+    }
   }
   .extra {
     font-size: var(--fs-sm);

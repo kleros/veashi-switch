@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { isHash, type Hex } from "viem";
@@ -22,7 +22,7 @@ import {
   stepOf,
   type LocalMove,
 } from "../buy/model";
-import { CourtPanel, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
+import { CourtPanel, CROSSING_NOTE, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
 import { Section, Steps, TxLink, type StepNotes } from "../buy/parts";
 import { paymentRange } from "../buy/range";
 import { RouteLoop } from "../buy/RouteLoop";
@@ -219,14 +219,14 @@ const BuyStep: React.FC<{
             Arbitrum decides who gets it; the answer comes back to Arc.
           </p>
         </div>
-        <ButtonLink to="/x402">Back to payments</ButtonLink>
+        <ButtonLink to="/x402">Back to home</ButtonLink>
       </PageHead>
       <Stack>
         {invalidParam && (
           <Callout tone="warn" title="That is not a payment hash">
             <p>
               <span className="mono">{invalidParam}</span> is not 0x and 64 hex characters. Buy a new picture below, or
-              open a payment from the payments page.
+              open a payment from the home page.
             </p>
           </Callout>
         )}
@@ -248,8 +248,8 @@ const BuyStep: React.FC<{
             <div>
               <h2 id="route-h">Where the money and the case go</h2>
               <p>
-                Without a dispute, the money stays in escrow and goes to the shop when the window closes. With one, the
-                case makes this loop.
+                Without a dispute, the money stays in escrow and the shop can collect it once the window closes. With
+                one, the case makes this loop.
               </p>
             </div>
           </header>
@@ -262,10 +262,7 @@ const BuyStep: React.FC<{
               jurors: t?.jurors ?? null,
             })}
           />
-          <p className="why">
-            Each crossing goes over Axelar. Today a person runs the delivery step on Arbitrum while a relayer is built, so
-            a case can take a while to reach the court.
-          </p>
+          <p className="why">{CROSSING_NOTE}</p>
         </Section>
       </Stack>
     </>
@@ -279,10 +276,20 @@ interface StatusRead {
   error?: string;
 }
 
-/** Re-read pace by stage: quick while the buyer can act, calm while the court works, never once settled. */
-const pollMs = (s: KlerosX402PaymentStatus | undefined) =>
+/** How long a payment Arc does not know is read again for, without a signature of it here to bound the wait. */
+const NOT_FOUND_POLL_MS = 120_000;
+/** After a signature's preApprovalExpiry the escrow takes no authorization: a minute more, then stop. */
+const EXPIRY_MARGIN_S = 60;
+
+/**
+ * Re-read pace by stage: quick while the buyer can act, calm while the court works, never once settled. A payment Arc
+ * does not show yet is read every 5 s only while it can still appear (`notFoundUntil`, ms).
+ */
+const pollMs = (s: KlerosX402PaymentStatus | undefined, notFoundUntil: number) =>
   !s || s.stage === "not-found"
-    ? 5_000
+    ? Date.now() < notFoundUntil
+      ? 5_000
+      : null
     : s.stage === "window-open"
       ? 15_000
       : s.stage === "in-court" || s.stage === "case-not-opened"
@@ -329,22 +336,41 @@ const PaymentFlow: React.FC<{
   const offeredSha =
     check?.offered ?? (record?.agreement ? readAgreement(record.agreement).sha256 : undefined) ?? record?.offerSha256 ?? null;
 
-  // A payment signed here is read from shortly before its signature, not from the deploy blocks (see range.ts).
+  // Reads start shortly before the signature, not at the deploy blocks (see range.ts): its time comes from this
+  // browser's receipt, or for a payment opened from a link, from the payment on Arc.
   const [range, setRange] = useState<Awaited<ReturnType<typeof paymentRange>> | null>(null);
   useEffect(() => {
     if (!recordRead) return;
     let live = true;
     const home = findDeployment(X402.network, x402Deployments);
-    paymentRange(record?.receipt?.paymentInfo.preApprovalExpiry, {
-      arc: arcClient,
-      arcFloor: X402.operatorFromBlock,
-      home: homeClient,
-      homeFloor: home?.kind === "gateway" ? home.homeFromBlock : 0n,
-    }).then((r) => live && setRange(r));
+    const local = record?.receipt?.paymentInfo.preApprovalExpiry;
+    const expiry =
+      local !== undefined
+        ? Promise.resolve(local)
+        : x402Reader.payment(paymentHash).then(
+            (p) => (p.status === "None" ? undefined : p.paymentInfo.preApprovalExpiry),
+            () => undefined,
+          );
+    void expiry
+      .then((e) =>
+        paymentRange(e, {
+          arc: arcClient,
+          arcFloor: X402.operatorFromBlock,
+          home: homeClient,
+          homeFloor: home?.kind === "gateway" ? home.homeFromBlock : 0n,
+        }),
+      )
+      .then((r) => live && setRange(r));
     return () => {
       live = false;
     };
   }, [recordRead]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A payment Arc does not show yet: read again until the signature kept here expires, or for two minutes.
+  const [openedAt] = useState(() => Date.now());
+  const signedExpiry = record?.receipt?.paymentInfo.preApprovalExpiry;
+  const notFoundUntil =
+    signedExpiry !== undefined ? (Number(signedExpiry) + EXPIRY_MARGIN_S) * 1000 : openedAt + NOT_FOUND_POLL_MS;
 
   const reread = useCallback(async () => {
     if (!range) return;
@@ -357,7 +383,7 @@ const PaymentFlow: React.FC<{
   }, [paymentHash, range]);
 
   const status = read.value;
-  const pace = pollMs(status);
+  const pace = pollMs(status, notFoundUntil);
   useEffect(() => {
     void reread();
   }, [reread]);
@@ -385,10 +411,34 @@ const PaymentFlow: React.FC<{
   );
   const moves = useMoves(paymentHash, wallet, moved);
 
+  // The court could not open the case and Arc reopened the window: the finished dispute gives way to a new choice.
+  const reopenedID = status?.dispute?.step === "reopened" ? status.dispute.disputeID : undefined;
+  const { reset: resetMoves } = moves;
+  useEffect(() => {
+    if (reopenedID === undefined) return;
+    setLocal((l) => (l?.kind === "disputed" && l.disputeID === reopenedID ? null : l));
+    resetMoves();
+  }, [reopenedID, resetMoves]);
+
+  // Focus follows the page: to the title when the purchase opened it, to the new panel when a move finished.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (arrival?.fromBuy) titleRef.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = local?.kind === "disputed" ? "court-h" : local?.kind === "released" ? "payout-h" : null;
+    const heading = id ? document.getElementById(id) : null;
+    if (!heading) return;
+    heading.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    heading.focus({ preventScroll: true });
+  }, [local?.kind]);
+
   const signedAmount = record?.receipt ? BigInt(record.receipt.paymentInfo.maxAmount) : X402.priceUnits;
   const amountUnits = status?.payment?.authorizedAmount ?? signedAmount;
   const amount = usdc(amountUnits);
-  const fee = terms ? nativeUsdc(terms.arbitrationCost) : null;
+  // The fee a dispute from this page paid, as confirmed; else the current quote.
+  const feeWei = local?.kind === "disputed" && local.fee !== undefined ? local.fee : terms?.arbitrationCost;
+  const fee = feeWei !== undefined ? nativeUsdc(feeWei) : null;
   const hasFiles = !!record?.agreement && !!record?.delivered;
   const noFile = !!record?.agreement && !record.delivered && (record.receipt?.status ?? 0) !== 200;
   const offered = offeredMoves(status, left, wallet.address, wallet.onArc, hasFiles);
@@ -417,16 +467,16 @@ const PaymentFlow: React.FC<{
     <>
       <PageHead>
         <div>
-          <h1>
+          <h1 ref={titleRef} tabIndex={-1}>
             Payment{" "}
             <span className="mono" style={{ whiteSpace: "nowrap" }} title={paymentHash}>
               {shortHash(paymentHash)}
             </span>{" "}
-            · Arc Testnet
+            <span style={{ whiteSpace: "nowrap" }}>· Arc Testnet</span>
           </h1>
           <StatusLine status={status} left={left} local={local} loading={loading} />
         </div>
-        <ButtonLink to="/x402">Back to payments</ButtonLink>
+        <ButtonLink to="/x402">Back to home</ButtonLink>
       </PageHead>
       <Stack>
         <Steps current={step} notes={notes} finished={step === 4 && settled} />
@@ -439,7 +489,9 @@ const PaymentFlow: React.FC<{
           </Callout>
         )}
         {loading && <Loader label="Reading the payment on Arc…" size="lg" data-testid="status-loading" />}
-        {status?.stage === "not-found" && <NotFound record={record} recordRead={recordRead} />}
+        {status?.stage === "not-found" && (
+          <NotFound record={record} recordRead={recordRead} polling={pace !== null} onReread={() => void reread()} />
+        )}
         {arrival?.deliveryError && !record?.delivered && (
           <Callout tone="warn" title="Paid, but the file is not in this browser" data-testid="delivery-error">
             <p>{arrival.deliveryError}</p>
@@ -452,8 +504,9 @@ const PaymentFlow: React.FC<{
           <Callout tone="warn" title="The shop took the payment but sent no file" data-testid="no-file">
             <p>
               Arc shows the payment in escrow, but the shop's answer was{" "}
-              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. You can release it, or let the
-              window close.
+              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. The shop did not deliver.
+              If you do nothing, it can collect the money once the window closes, and this page cannot open a dispute
+              without the file. Releasing pays the shop now.
             </p>
           </Callout>
         )}
@@ -508,8 +561,8 @@ const StatusLine: React.FC<{ status?: KlerosX402PaymentStatus; left: number; loc
   local,
   loading,
 }) => {
-  if (loading) return <p>Reading the payment on Arc…</p>;
-  if (!status) return null;
+  // While loading, the page body shows the one loading line.
+  if (loading || !status) return null;
   const s = status.stage;
   if (local?.kind === "released" && s === "window-open")
     return (
@@ -558,10 +611,23 @@ const StatusLine: React.FC<{ status?: KlerosX402PaymentStatus; left: number; loc
   }
 };
 
-const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean }> = ({ record, recordRead }) => {
+const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean; polling: boolean; onReread(): void }> = ({
+  record,
+  recordRead,
+  polling,
+  onReread,
+}) => {
   const expiry = record?.receipt?.paymentInfo.preApprovalExpiry;
   const until = expiry ? new Date(Number(expiry) * 1000) : null;
   if (!recordRead) return null;
+  const again = polling ? (
+    " This page reads Arc again every few seconds."
+  ) : (
+    <>
+      {" "}
+      <LibButton small variant="secondary" type="button" text="Read it again" onClick={onReread} />
+    </>
+  );
   return (
     <Callout tone="info" title="Arc shows no payment with this hash yet" data-testid="not-found">
       {record ? (
@@ -570,11 +636,14 @@ const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean }> = ({ r
           {until && until.getTime() > Date.now()
             ? `Your signature stays valid until ${until.toLocaleTimeString("en-GB")}; ` +
               "if no payment shows by then, nothing was taken."
-            : "Your signature has expired, so nothing more can be taken with it."}{" "}
-          This page reads Arc again every few seconds.
+            : "Your signature has expired, so nothing more can be taken with it."}
+          {again}
         </p>
       ) : (
-        <p>Check the hash, or open the payment from the payments page. This page reads Arc again every few seconds.</p>
+        <p>
+          Check the hash, or open the payment from the home page. If you just paid, it can take a few seconds to show.
+          {again}
+        </p>
       )}
     </Callout>
   );

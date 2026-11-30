@@ -95,7 +95,7 @@ export function useMoves(paymentHash: Hex, wallet: ArcWallet, onMoved: (move: Lo
         const opened = await buyerClient(hooked).dispute(disputeArgs(record, disputedAmount, pinFolder));
         const { disputeID, agreementURI } = opened;
         setState({ kind: "dispute", phase: "mining", hash: opened.hash, disputeID, agreementURI, done: true });
-        onMoved({ kind: "disputed", hash: opened.hash, disputeID: opened.disputeID });
+        onMoved({ kind: "disputed", hash: opened.hash, disputeID: opened.disputeID, fee: opened.arbitrationCost });
       } catch (e) {
         setState({ kind: "dispute", phase, hash, error: moveFailure(e, "dispute", phase, hash) });
       } finally {

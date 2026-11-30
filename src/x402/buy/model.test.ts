@@ -108,7 +108,7 @@ describe("loopProgress and caseLine", () => {
   ];
   it("places every step the reader returns on the loop", () => {
     expect(steps.map((s) => loopProgress(s))).toEqual([
-      { done: 2, current: 2, failed: null },
+      { done: 2, current: null, failed: null },
       { done: 2, current: 2, failed: null },
       { done: 3, current: 3, failed: null },
       { done: 4, current: 4, failed: null },
@@ -124,7 +124,9 @@ describe("loopProgress and caseLine", () => {
   });
   it("says in a sentence where each step is", () => {
     for (const s of [undefined, ...steps]) expect(caseLine(s)).toMatch(/^[A-Z].*\.$/);
-    expect(caseLine("case-open")).toMatch(/jurors are deciding/);
+    // The reader does not say which court period the case is in: the line claims no more than "open".
+    expect(caseLine("case-open")).toMatch(/has the case/);
+    expect(caseLine("case-open")).not.toMatch(/deciding|voting/);
   });
 });
 
