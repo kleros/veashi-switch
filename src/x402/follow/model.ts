@@ -145,6 +145,27 @@ export function latestDisputeTxs(read: FollowRead): DisputeTxs | undefined {
   return id === undefined ? undefined : read.txs.disputes.find((d) => d.disputeID === id);
 }
 
+/**
+ * The latest dispute's fee for the facts list, in the now card's words: a dispute the Court could not open gives the
+ * buyer the juror part back (claimable once the failure reaches Arc); the bridge part, and any fee of a case that was
+ * opened, is not returned.
+ */
+export function feeFact(read: FollowRead): { text: string; refundTx?: TxRef } | undefined {
+  const dt = latestDisputeTxs(read);
+  const d = read.status.dispute;
+  if (dt?.fee === undefined || !d) return undefined;
+  const fee = nativeUsdc(dt.fee);
+  const refund = read.status.failedDisputes.find((f) => f.disputeID === dt.disputeID)?.refund;
+  if (refund === "claimed") {
+    return { text: `${fee}. The juror part was refunded to the buyer; the bridge part is not returned.`, refundTx: dt.refundClaimed };
+  }
+  if (refund === "claimable") return { text: `${fee}. The juror part can be refunded to the buyer; the bridge part is not returned.` };
+  if (isFailureStep(d.step)) {
+    return { text: `${fee}. The juror part can be refunded once the failure reaches Arc; the bridge part is not returned.` };
+  }
+  return { text: `${fee}, not returned` };
+}
+
 /** True when the payment has had a dispute, now or before. */
 export const wasDisputed = (status: KlerosX402PaymentStatus) => status.dispute !== undefined || status.failedDisputes.length > 0;
 

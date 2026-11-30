@@ -6,7 +6,7 @@ import { useCopy } from "../../components/Toast";
 import { Icon, Panel, PanelHead } from "../../components/ui";
 import { X402 } from "../config";
 import type { FolderView } from "./folder";
-import { arcAddressUrl, arcTxUrl, clockOf, courtCaseUrl, latestDisputeTxs, nativeUsdc, type FollowRead, type Viewer } from "./model";
+import { arcAddressUrl, arcTxUrl, clockOf, courtCaseUrl, feeFact, type FollowRead, type Viewer } from "./model";
 
 // The payment's facts (amounts, buyer, merchant, window, state) and, once disputed, what the jurors open: the
 // agreement folder (board C3's case summary, and "Jurors see").
@@ -106,7 +106,7 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
   const copy = useCopy();
   const p = read.status.payment!;
   const d = read.status.dispute;
-  const dt = latestDisputeTxs(read);
+  const fee = feeFact(read);
   const inEscrow = ["Authorized", "Disputed", "Resolved"].includes(p.status) ? p.authorizedAmount - p.capturedAmount : 0n;
   const refunded = p.status === "Voided" ? p.authorizedAmount - p.capturedAmount : 0n;
   const end = Number(p.disputeWindowEnd);
@@ -166,10 +166,18 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
             </Ext>
           </dd>
         </div>
-        {dt?.fee !== undefined && (
-          <div>
+        {fee && (
+          <div className={fee.text.length > 40 ? "full" : undefined}>
             <dt>Dispute fee paid</dt>
-            <dd>{nativeUsdc(dt.fee)}, not returned</dd>
+            <dd data-testid="x402-fee">
+              {fee.text}
+              {fee.refundTx && (
+                <>
+                  {" "}
+                  <Ext href={arcTxUrl(fee.refundTx.hash)}>Refund on the Arc explorer</Ext>
+                </>
+              )}
+            </dd>
           </div>
         )}
         {d?.caseNumber !== undefined && (

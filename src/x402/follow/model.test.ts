@@ -3,6 +3,7 @@ import { FIXTURES, MERCHANT, PAYER, type FixtureName } from "./fixtures";
 import {
   axelarUrl,
   casePath,
+  feeFact,
   chainNow,
   formatLeft,
   isFinal,
@@ -198,6 +199,19 @@ describe("nowView: the answer first", () => {
   it("tells a claimable juror fee refund from a claimed one", () => {
     expect(nowView(FIXTURES.reopened, "visitor").note).toMatch(/can be refunded/);
     expect(nowView(FIXTURES["reopened-closed"], "visitor").note).toMatch(/was refunded/);
+  });
+
+  it("words the fee in the facts list as the now card does", () => {
+    expect(feeFact(FIXTURES["window-open"])).toBeUndefined();
+    expect(feeFact(FIXTURES["case-open"])?.text).toMatch(/^2\.545 USDC, not returned$/);
+    expect(feeFact(FIXTURES["ruled-for-buyer"])?.text).toMatch(/not returned$/);
+    expect(feeFact(FIXTURES["creation-failed-carried"])?.text).toMatch(/juror part can be refunded once the failure reaches Arc/);
+    expect(feeFact(FIXTURES.reopened)?.text).toMatch(/juror part can be refunded to the buyer/);
+    expect(nowView(FIXTURES.reopened, "visitor").note).toMatch(/can be refunded/);
+    const claimed = feeFact(FIXTURES["reopened-closed"]);
+    expect(claimed?.text).toMatch(/juror part was refunded/);
+    expect(claimed?.refundTx).toBeDefined();
+    for (const name of ALL) expect(feeFact(FIXTURES[name])?.text ?? "", name).not.toMatch(/—/);
   });
 
   it("uses no em dash anywhere a visitor reads", () => {
