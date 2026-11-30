@@ -155,20 +155,27 @@ export function mergeRows(events: FeedEvent[], seeds: readonly Hex[]): FeedRow[]
 /** A settled payment does not change again. */
 export const isSettled = (p?: PaymentRead) => p?.status === "Captured" || p?.status === "Voided";
 
-/** A row is read again when it was never read, its read failed, it has new events, or it is not settled. */
-export function needsRead(row: FeedRow, read?: RowRead): boolean {
-  return !read || !!read.error || read.eventCount !== row.events.length || !isSettled(read.payment);
-}
-
 /** In court on Arbitrum or on the way there and back: `status()` gives the dispute's progress. */
 export const isInDispute = (p?: PaymentRead) => p?.status === "Disputed" || p?.status === "Resolved";
+
+/**
+ * A row is read again when it was never read, its read failed, it has new events, or it is in dispute (the case moves
+ * on Arbitrum, with no event on Arc). An Authorized payment changes only by an operator event the feed polls anyway, or
+ * by its window running out, which `rowState` judges against the latest head; a settled one never changes.
+ */
+export function needsRead(row: FeedRow, read?: RowRead): boolean {
+  return !read || !!read.error || read.eventCount !== row.events.length || isInDispute(read.payment);
+}
 
 const last = (events: FeedEvent[], name: FeedEventName) => [...events].reverse().find((e) => e.name === name);
 
 const caseText = (n?: bigint) => (n === undefined ? "the court case" : `case ${n}`);
 
-/** What a row says, from its payment, the chain's time, its events and, in court, the dispute's progress. */
-export function rowState(row: FeedRow, read?: RowRead): RowState {
+/**
+ * What a row says, from its payment, its events, in court the dispute's progress, and the chain's time: `now` (the
+ * latest head's) when given, else the time of the read.
+ */
+export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
   const base = { final: false, attention: false };
   if (!read) return { ...base, key: "loading", tone: "idle", pill: "Loading", feed: "Loading this payment", mine: "Loading this payment" };
   if (read.error || !read.payment)
@@ -186,7 +193,7 @@ export function rowState(row: FeedRow, read?: RowRead): RowState {
     return { ...base, key: "not-found", tone: "idle", pill: "Not found", feed: "No payment with this ID on Arc", mine: "No payment with this ID on Arc" };
 
   if (p.status === "Authorized") {
-    if (read.now >= p.disputeWindowEnd)
+    if ((now ?? read.now) >= p.disputeWindowEnd)
       return {
         ...base,
         key: "window-closed",

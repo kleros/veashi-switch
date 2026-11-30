@@ -121,12 +121,15 @@ describe("merge with seeds and dedupe", () => {
     expect(rows.map((r) => r.hash)).toEqual([a, b]);
   });
 
-  it("reads a row again until it is settled, and again when it has new events", () => {
+  it("reads a row again on new events, after a failed read, and while in dispute; not otherwise", () => {
     const r = row([ev("PaymentAuthorized", H(1), 1)]);
     expect(needsRead(r)).toBe(true);
     expect(needsRead(r, read(pay("Captured"), 0, { eventCount: 1 }))).toBe(false);
     expect(needsRead(r, read(pay("Voided"), 0, { eventCount: 0 }))).toBe(true);
-    expect(needsRead(r, read(pay("Authorized"), 0, { eventCount: 1 }))).toBe(true);
+    // An Authorized payment changes by an event (polled) or by time (judged against the latest head): no re-read.
+    expect(needsRead(r, read(pay("Authorized"), 0, { eventCount: 1 }))).toBe(false);
+    expect(needsRead(r, read(pay("Disputed"), 0, { eventCount: 1 }))).toBe(true);
+    expect(needsRead(r, read(pay("Resolved"), 0, { eventCount: 1 }))).toBe(true);
     expect(needsRead(r, { error: "boom", now: 0, eventCount: 1 })).toBe(true);
   });
 });
@@ -145,6 +148,8 @@ describe("state labels", () => {
     const closed = rowState(row(), read(pay("Authorized", 2_000), 2_000));
     expect(closed).toMatchObject({ key: "window-closed", pill: "Window closed", final: false, attention: false });
     expect(closed.feed).toBe("Window closed. The merchant can collect the payment");
+    // Read while open, judged later against a newer head: closed without reading the payment again.
+    expect(rowState(row(), read(pay("Authorized", 2_000), 1_999), 2_001).key).toBe("window-closed");
   });
 
   it("a case that could not open reopens the window, with the court part of the fee refundable, then refunded", () => {

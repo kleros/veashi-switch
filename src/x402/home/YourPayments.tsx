@@ -42,15 +42,25 @@ export const YourPayments: React.FC<Props> = (props) => {
         </HomeCard>
       ) : !feed.data ? (
         <HomeCard aria-busy="true" aria-label="Loading your payments" data-testid="mine-loading">
-          {[0, 1].map((i) => (
-            <Item key={i} $tone="idle">
-              <div className="body">
-                <SkeletonLine $w="45%" $h={16} />
-                <SkeletonLine $w="80%" />
-                <SkeletonLine $w="30%" $h={11} />
-              </div>
-            </Item>
-          ))}
+          <Items>
+            {[0, 1].map((i) => (
+              <Item key={i} $tone="idle">
+                <div className="body">
+                  <SkeletonLine $w="45%" $h={16} />
+                  <SkeletonLine $w="80%" />
+                  <SkeletonLine $w="30%" $h={11} />
+                </div>
+              </Item>
+            ))}
+          </Items>
+        </HomeCard>
+      ) : mine.length === 0 && feed.data.logsError ? (
+        // The recent payments were not read: "no payments" would be a guess.
+        <HomeCard data-testid="mine-error">
+          <Callout tone="err" title="Your payments did not load">
+            <p>The Arc test network did not send the recent payments. Your payments may be among them.</p>
+            <LibButton small variant="secondary" type="button" text="Try again" onClick={feed.retry} style={{ marginTop: 10 }} />
+          </Callout>
         </HomeCard>
       ) : mine.length === 0 ? (
         <NoPayments {...props} />

@@ -71,10 +71,13 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
         )}
         {data && (
           <Foot>
-            <span className="muted" data-testid="feed-cover">
-              {coverText(data.pages, data.reachedStart)}
-              {feed.stale && ". Not updating: the network did not answer, trying again"}
-            </span>
+            {/* With the recent payments unread, "every payment since..." would not be true: the callout above says so. */}
+            {!data.logsError && (
+              <span className="muted" data-testid="feed-cover">
+                {coverText(data.pages, data.reachedStart)}
+                {feed.stale && ". Not updating: the network did not answer, trying again"}
+              </span>
+            )}
             {(hidden > 0 || !data.reachedStart) && (
               <LibButton
                 small

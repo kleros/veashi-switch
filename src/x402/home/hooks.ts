@@ -134,7 +134,7 @@ export function useFeed(deps: FeedDeps = arcFeedDeps, cfg: FeedConfig = feedConf
             return {
               row,
               read,
-              state: rowState(row, read),
+              state: rowState(row, read, data.head.timestamp),
               payer: row.payer ?? read?.payment?.payer,
               amount: read?.payment?.authorizedAmount ?? row.events.find((e) => e.amount !== undefined)?.amount,
               time: row.lastTime,
