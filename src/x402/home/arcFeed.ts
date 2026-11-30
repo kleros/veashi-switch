@@ -3,6 +3,7 @@ import type { Hex } from "viem";
 import { arcClient, homeClient, x402Reader } from "../clients";
 import { X402 } from "../config";
 import { blockAtOrBefore, type BlockSource } from "../follow/blocks";
+import { paymentAnchor } from "../follow/read";
 import { operatorPaymentEventsAbi } from "./abi";
 import { PAGE_BLOCKS } from "./feedModel";
 import { pagedEvents, type FeedConfig, type FeedDeps, type OperatorLog } from "./feedSource";
@@ -43,8 +44,11 @@ export const arcFeedDeps: FeedDeps = {
       token: p.paymentInfo.token,
     };
   },
-  dispute: async (hash: Hex, fromBlock: bigint) => {
-    const homeFromBlock = await homeStart(fromBlock).catch(() => undefined);
+  dispute: async (hash: Hex, from: bigint | undefined) => {
+    // A seed whose events are older than the loaded pages: start where the payment starts, as its own page does.
+    const anchor = from === undefined ? await paymentAnchor(hash) : undefined;
+    const fromBlock = anchor?.fromBlock ?? (from as bigint);
+    const homeFromBlock = anchor?.homeFromBlock ?? (await homeStart(fromBlock).catch(() => undefined));
     try {
       return (await x402Reader.status(hash, { fromBlock, ...(homeFromBlock !== undefined && { homeFromBlock }) })).dispute;
     } catch (e) {

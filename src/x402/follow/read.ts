@@ -143,6 +143,17 @@ async function anchorOf(hash: Hex, preApprovalExpiry: bigint): Promise<Anchor> {
   return anchor;
 }
 
+/**
+ * Where a payment's reads start on Arc (its authorization) and on Arbitrum (a block from before it): for a payment
+ * whose events are older than what a page has loaded, so its court lookup does not scan from the deploy blocks.
+ */
+export async function paymentAnchor(hash: Hex): Promise<{ fromBlock: bigint; homeFromBlock: bigint }> {
+  const known = anchors.get(hash.toLowerCase());
+  const { fromBlock, homeFromBlock } =
+    known ?? (await anchorOf(hash, BigInt((await x402Reader.payment(hash)).paymentInfo.preApprovalExpiry)));
+  return { fromBlock, homeFromBlock };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // What each dispute's transaction says once: its message, its fee, its oracles' adapters
 
