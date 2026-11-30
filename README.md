@@ -156,6 +156,33 @@ What Netlify relies on:
 
 Local check of a testnet build: `VITE_VEASHI_NETWORK=testnet yarn build && yarn preview`.
 
+## x402 demo
+
+The `/x402` pages sell a test picture for 0.01 USDC on Arc testnet through [x402](https://x402.org), paid into the Kleros escrow, so the buyer can dispute it in Kleros Court. Three Netlify functions serve the shop:
+
+- `/.netlify/functions/x402-offer`: the offer as JSON (the picture's SHA-256, price, merchant, operator, network).
+- `/.netlify/functions/x402-picture`: answers `402` with the x402 offer; paid, it has the payment authorized on Arc, then sends the picture. The merchant cheats at random and sometimes sends a cracked bulb instead.
+- `/.netlify/functions/x402-pin`: for the payer of a payment that can still be disputed, pins the agreement and the received file to IPFS for the court.
+
+Set these on Netlify (Site settings, Environment variables), never in the repo:
+
+| Variable | What it does | Without it |
+| --- | --- | --- |
+| `X402_FACILITATOR_KEY` | Key of the account that sends the `authorize` transaction on Arc and pays its gas in USDC. | The shop shows its offer, and refuses payments with a 503 before anything is charged. |
+| `PINATA_JWT` | Pinata key the pin function uploads with. | The pin function refuses with a 503. |
+| `X402_CHEAT` | `random` (the default), `always` or `never`: whether the merchant sends the wrong picture. | `random`. |
+
+`@x402/evm@2.32.0` is patched (`.yarn/patches`): on Arc gas is paid in USDC, and without the patch x402 refuses every settle there because the relayer's USDC balance falls by the gas.
+
+Run it locally (the functions, and Vite against the testnets with `/.netlify/functions` proxied to them; everything on 127.0.0.1):
+
+```bash
+X402_FUNCTIONS_PORT=5332 X402_APP_PORT=5331 bash scripts/x402-dev.sh
+# then open http://127.0.0.1:5331/x402
+```
+
+The script holds no secret: the functions read `X402_FACILITATOR_KEY`, `PINATA_JWT` and `X402_CHEAT` from the environment it is started with. For browser tests without a wallet extension, also set `X402_TEST_SIGNER_PORT` and `X402_TEST_SIGNER_KEY` (a throwaway testnet key): the script then starts `scripts/x402-test-signer.ts`, a local wallet that signs only this demo's Arc payments, pin texts and transactions to the operator or USDC, and the dev server offers it as the connected wallet. A site build never includes it.
+
 ## Origin
 
 This app was first developed inside the [kleros-v2](https://github.com/kleros/kleros-v2) monorepo, on a branch that was not published, and moved to its own repository on 2026-10-15 with its history. The Kleros v2 contracts its devnet deploys come from the kleros-v2 submodule.
