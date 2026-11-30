@@ -47,6 +47,11 @@ export function useFeed(deps: FeedDeps = arcFeedDeps, cfg: FeedConfig = feedConf
   const current = useRef<FeedData | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const alive = useRef(true);
+  /**
+   * The first load in flight and who hears its rows. A remount with the same inputs (React's StrictMode does one in
+   * development) takes it over instead of queueing a second load behind the first, whose rows nobody would see.
+   */
+  const inflight = useRef<{ key: unknown[]; load: Promise<FeedData>; onPartial: (d: FeedData) => void } | null>(null);
 
   const run = useCallback(<T,>(f: () => Promise<T>) => {
     const next = queue.current.then(f, f);
@@ -84,20 +89,33 @@ export function useFeed(deps: FeedDeps = arcFeedDeps, cfg: FeedConfig = feedConf
       }, POLL_MS);
     };
     setError(null);
-    void run(async () => {
-      try {
-        // Rows show as soon as the newest page's events are read, then fill in as each one's state is read.
-        const d = await loadFeed(deps, cfg, (partial) => {
-          if (live) setData(partial);
-        });
+    // Rows show as soon as the newest page's events are read, then fill in as each one's state is read.
+    const onPartial = (partial: FeedData) => {
+      if (live) setData(partial);
+    };
+    const key = [deps, cfg, attempt];
+    let entry = inflight.current;
+    if (entry && entry.key.every((k, i) => k === key[i])) entry.onPartial = onPartial;
+    else {
+      const fresh = { key, onPartial, load: undefined as unknown as Promise<FeedData> };
+      fresh.load = run(() => loadFeed(deps, cfg, (partial) => fresh.onPartial(partial)));
+      inflight.current = entry = fresh;
+      const settled = () => {
+        if (inflight.current === fresh) inflight.current = null;
+      };
+      fresh.load.then(settled, settled);
+    }
+    entry.load.then(
+      (d) => {
         if (!live) return;
         current.current = d;
         setData(d);
         schedule();
-      } catch (e) {
+      },
+      (e) => {
         if (live) setError(readErrorText(e));
-      }
-    });
+      },
+    );
     return () => {
       live = false;
       alive.current = false;
