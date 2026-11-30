@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { keccak256, parseAbi, verifyMessage, type Hex } from "viem";
+import { encodeAbiParameters, encodeEventTopics, keccak256, parseAbi, verifyMessage, type Hex, type Log } from "viem";
 import { AGREEMENT_FILE_NAME, deliveredFileName, type GatewayDisputeArgs } from "kleros-x402-sdk";
 import { disputeArgs, releasePayment, withSendHooks, type BuyerClient } from "./actions";
 import { sha256Hex } from "./hash";
 import { pinMessage, shopFolderPinner, type PinBody } from "./pin";
 import { memoryStore } from "./store";
 import { fakeWallet } from "./testing";
+import { X402 } from "../config";
 
 const PAYMENT = `0x${"12".repeat(32)}` as Hex;
 const AGREEMENT = new TextEncoder().encode('{"nonce":"0x02","paymentRequired":{"x402Version":2}}');
@@ -71,20 +72,51 @@ describe("disputeArgs", () => {
   });
 });
 
+/** The operator's PayerAccepted log for a payment, as a receipt carries it. */
+function payerAccepted(paymentHash: Hex, address = X402.operator): Log<bigint, number, false> {
+  const abi = parseAbi(["event PayerAccepted(bytes32 indexed _paymentHash, uint120 _amount)"]);
+  return {
+    address,
+    topics: encodeEventTopics({ abi, eventName: "PayerAccepted", args: { _paymentHash: paymentHash } }) as [Hex, ...Hex[]],
+    data: encodeAbiParameters([{ type: "uint120" }], [10_000n]),
+    blockHash: `0x${"bb".repeat(32)}`,
+    blockNumber: 1n,
+    logIndex: 0,
+    transactionHash: `0x${"aa".repeat(32)}`,
+    transactionIndex: 0,
+    removed: false,
+  };
+}
+const TX = `0x${"aa".repeat(32)}` as Hex;
+
 describe("releasePayment", () => {
   it("says the wallet is open, then links the hash while it is mined", async () => {
     const phases: string[] = [];
     const hash = await releasePayment(fakeClient().client, PAYMENT, (p, h) => phases.push(h ? `${p} ${h.slice(0, 4)}` : p), {
-      waitForTransactionReceipt: async () => ({ status: "success" }),
+      waitForTransactionReceipt: async () => ({ status: "success", logs: [payerAccepted(PAYMENT)], transactionHash: TX }),
     });
-    expect(hash).toBe(`0x${"aa".repeat(32)}`);
+    expect(hash).toBe(TX);
     expect(phases).toEqual(["confirm", "mining 0xaa"]);
   });
 
   it("fails plainly on a reverted release", async () => {
     await expect(
-      releasePayment(fakeClient().client, PAYMENT, () => {}, { waitForTransactionReceipt: async () => ({ status: "reverted" }) }),
+      releasePayment(fakeClient().client, PAYMENT, () => {}, {
+        waitForTransactionReceipt: async () => ({ status: "reverted", logs: [], transactionHash: TX }),
+      }),
     ).rejects.toThrow(/release transaction failed/);
+  });
+
+  it.each([
+    ["a replacement that logged nothing (a cancelled release)", []],
+    ["a release of another payment", [payerAccepted(`0x${"34".repeat(32)}`)]],
+    ["the event from another contract", [payerAccepted(PAYMENT, "0x0000000000000000000000000000000000000001")]],
+  ])("does not call %s a release", async (_name, logs) => {
+    await expect(
+      releasePayment(fakeClient().client, PAYMENT, () => {}, {
+        waitForTransactionReceipt: async () => ({ status: "success", logs: logs as Log<bigint, number, false>[], transactionHash: `0x${"cc".repeat(32)}` }),
+      }),
+    ).rejects.toThrow(/did not release this payment/);
   });
 });
 

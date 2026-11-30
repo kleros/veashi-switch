@@ -1,9 +1,10 @@
 // The buyer's two moves while the dispute window is open, through the SDK's gateway client: release the payment to
 // the shop (`payerAccept`), or dispute it (`dispute`: pin the agreement with the received file, pay the arbitration
 // cost in native USDC, open the case). Both report phases, so the page always says what the wallet is about to do.
-import type { Hex, TransactionReceipt } from "viem";
+import { isAddressEqual, parseAbi, parseEventLogs, type Hex, type TransactionReceipt } from "viem";
 import { klerosX402GatewayClient, type FolderPinner, type GatewayDisputeArgs } from "kleros-x402-sdk";
 import { arcClient, homeClient, x402Deployments } from "../clients";
+import { X402 } from "../config";
 import type { ArcWalletClient } from "./signer";
 import { ShopError } from "./shop";
 import type { PaymentRecord } from "./store";
@@ -64,10 +65,16 @@ export function disputeArgs(record: PaymentRecord, disputedAmount: bigint, pinFo
 }
 
 export interface Mined {
-  waitForTransactionReceipt(args: { hash: Hex }): Promise<Pick<TransactionReceipt, "status">>;
+  waitForTransactionReceipt(args: { hash: Hex }): Promise<Pick<TransactionReceipt, "status" | "logs" | "transactionHash">>;
 }
 
-/** payerAccept: the escrow pays the shop now. Resolves once mined; a reverted transaction throws. */
+const payerAcceptedAbi = parseAbi(["event PayerAccepted(bytes32 indexed _paymentHash, uint120 _amount)"]);
+
+/**
+ * payerAccept: the escrow pays the shop now. Resolves with the mined transaction once the operator logged the release
+ * of this payment. A reverted transaction throws, and so does one that released nothing: viem's wait follows a
+ * replaced transaction, and a wallet's "speed up" or "cancel" can mine another one in its place.
+ */
 export async function releasePayment(
   client: BuyerClient,
   paymentHash: Hex,
@@ -80,5 +87,13 @@ export async function releasePayment(
   const receipt = await chain.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success")
     throw new ShopError(`The release transaction failed on Arc.\nTransaction ${hash} reverted.`);
-  return hash;
+  const released = parseEventLogs({ abi: payerAcceptedAbi, logs: receipt.logs, eventName: "PayerAccepted", strict: true }).some(
+    (log) => isAddressEqual(log.address, X402.operator) && log.args._paymentHash.toLowerCase() === paymentHash.toLowerCase(),
+  );
+  if (!released)
+    throw new ShopError(
+      "The transaction mined on Arc did not release this payment: the wallet may have replaced or cancelled it.\n" +
+        `Transaction ${receipt.transactionHash ?? hash}.`,
+    );
+  return receipt.transactionHash ?? hash;
 }
