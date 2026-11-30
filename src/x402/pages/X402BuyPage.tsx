@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { isHash, type Hex } from "viem";
 import { findDeployment, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
@@ -194,9 +194,15 @@ const BuyStep: React.FC<{
     try {
       const [store, client] = await Promise.all([getStore(), wallet.client()]);
       const signer = x402Signer(client, { beforePrompt: () => setPhase("sign"), afterPrompt: () => setPhase("paying") });
-      const result = await buyPicture({ signer, store, url: shopUrl(SHOP_PATHS.picture), offerSha256: offer.value.sha256 });
+      const result = await buyPicture({
+        signer,
+        store,
+        url: shopUrl(SHOP_PATHS.picture),
+        offerSha256: offer.value.sha256,
+        offer: offer.value,
+      });
       setPhase("saving");
-      navigate(`/x402/buy?payment=${result.paymentHash}`);
+      navigate(`/x402/buy?payment=${result.paymentHash}`, { state: { deliveryError: result.deliveryError, fromBuy: true } });
     } catch (e) {
       setError(buyFailure(e));
       setPhase("idle");
@@ -297,6 +303,8 @@ const PaymentFlow: React.FC<{
 }> = ({ paymentHash, wallet, terms, termsError, retryTerms, funds, onMoved }) => {
   const [record, setRecord] = useState<PaymentRecord | undefined>();
   const [recordRead, setRecordRead] = useState(false);
+  // Set by the buy step when the paid answer came but its file could not be read or kept in this browser.
+  const arrival = useLocation().state as { deliveryError?: string; fromBuy?: boolean } | null;
   const [read, setRead] = useState<StatusRead>({ readAt: 0 });
   const [local, setLocal] = useState<LocalMove>(null);
 
@@ -432,6 +440,14 @@ const PaymentFlow: React.FC<{
         )}
         {loading && <Loader label="Reading the payment on Arc…" size="lg" data-testid="status-loading" />}
         {status?.stage === "not-found" && <NotFound record={record} recordRead={recordRead} />}
+        {arrival?.deliveryError && !record?.delivered && (
+          <Callout tone="warn" title="Paid, but the file is not in this browser" data-testid="delivery-error">
+            <p>{arrival.deliveryError}</p>
+            <p style={{ marginTop: 8 }}>
+              The payment is in escrow all the same. This page cannot show the file or open a dispute with it.
+            </p>
+          </Callout>
+        )}
         {record?.receipt && status && record.receipt.status !== 200 && status.stage !== "not-found" && (
           <Callout tone="warn" title="The shop took the payment but sent no file" data-testid="no-file">
             <p>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { keccak256, verifyTypedData, type Address, type Hex } from "viem";
 import { authorizationTypes } from "@x402/evm";
-import { buyPicture, deliveredName } from "./buy";
+import { buyPicture, deliveredName, type ShownOffer } from "./buy";
 import { checkFile, sha256Hex } from "./hash";
 import { memoryStore } from "./store";
 import { x402Signer } from "./signer";
@@ -105,6 +105,51 @@ describe("buyPicture: the 402 round trip", () => {
     const result = await buyPicture({ signer: x402Signer(wallet.walletClient), store, url: PICTURE_URL, fetch: shop.fetch });
     expect(result.status).toBe(0);
     expect((await store.get(result.paymentHash))?.receipt?.status).toBe(0);
+  });
+});
+
+describe("buyPicture: the 402 must be the offer shown", () => {
+  const shown = async (overrides: Partial<ShownOffer> = {}): Promise<ShownOffer> => ({
+    sha256: await sha256Hex(LIT),
+    priceUnits: 10_000n,
+    payTo: X402.merchant,
+    ...overrides,
+  });
+
+  it("pays a 402 that matches the offer shown", async () => {
+    const { store, signer, shop } = await setup({ status: 200, file: LIT });
+    const result = await buyPicture({ signer, store, url: PICTURE_URL, fetch: shop.fetch, offer: await shown() });
+    expect(result.status).toBe(200);
+  });
+
+  it.each([
+    ["a higher price than shown", { priceUnits: 9_000n }, /not the offer shown/],
+    ["another merchant than shown", { payTo: "0x0000000000000000000000000000000000000009" as Address }, /not the offer shown/],
+    ["another picture than shown", { sha256: "00".repeat(32) }, /does not name the picture shown/],
+  ])("refuses %s and asks the wallet nothing", async (_name, overrides, reason) => {
+    const { wallet, store, signer, shop } = await setup({ status: 200, file: LIT });
+    await expect(buyPicture({ signer, store, url: PICTURE_URL, fetch: shop.fetch, offer: await shown(overrides) })).rejects.toThrow(reason);
+    expect(wallet.count("eth_signTypedData_v4")).toBe(0);
+    expect(shop.requests).toHaveLength(1);
+  });
+});
+
+describe("buyPicture: after the paid answer, the payment hash is never lost", () => {
+  it("returns the hash with the reason when this browser cannot keep the file", async () => {
+    const { store, signer, shop } = await setup({ status: 200, file: LIT });
+    const failing = { ...store, saveDelivered: async () => Promise.reject(new Error("QuotaExceededError")) };
+    const result = await buyPicture({ signer, store: failing, url: PICTURE_URL, fetch: shop.fetch });
+    expect(result.status).toBe(200);
+    expect(result.paymentHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(result.deliveryError).toMatch(/could not keep the file: QuotaExceededError/);
+  });
+
+  it("returns the hash when the store cannot be read back after paying", async () => {
+    const { store, signer, shop } = await setup({ status: 200, file: LIT });
+    const failing = { ...store, get: async () => Promise.reject(new Error("store gone")) };
+    const result = await buyPicture({ signer, store: failing, url: PICTURE_URL, fetch: shop.fetch });
+    expect(result.paymentHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(result.receipt).toBeUndefined();
   });
 });
 
