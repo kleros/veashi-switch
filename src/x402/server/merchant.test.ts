@@ -173,6 +173,26 @@ describe("a paid request", () => {
     expect(new Uint8Array(await response.arrayBuffer())).not.toEqual(LIT_BULB);
   });
 
+  it("settles paid requests one at a time, so one relayer's balance check never sees another's gas", async () => {
+    const facilitator = fakeFacilitator();
+    const settle = facilitator.settle;
+    let inFlight = 0;
+    let most = 0;
+    facilitator.settle = async (...args) => {
+      most = Math.max(most, ++inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      try {
+        return await settle(...args);
+      } finally {
+        inFlight--;
+      }
+    };
+    const shop = pictureShop({ facilitator, canSettle: true, cheat: "never", log: () => {} });
+    const answers = await Promise.all([buyer(shop).buy(), buyer(shop).buy(), buyer(shop).buy()]);
+    expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
+    expect(most).toBe(1);
+  });
+
   it("is refused before any chain call when the shop has no relayer key", async () => {
     const facilitator = fakeFacilitator();
     const { buy } = buyer(pictureShop({ facilitator, canSettle: false, cheat: "never" }));

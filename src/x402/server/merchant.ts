@@ -78,6 +78,16 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
   const resourceServer = new x402ResourceServer(facilitator).register(X402.network, new AuthCaptureEvmScheme({ collectOnlyRoutes: true }));
   const httpServer = new x402HTTPResourceServer(resourceServer, { [`GET ${PICTURE_PATH}`]: route });
   let initialized: Promise<void> | undefined;
+  // Paid requests settle one at a time. The patched balance check reads the shared relayer's USDC before and after an
+  // `authorize` and allows for that one transaction's gas: a second `authorize` from the same relayer mined in between
+  // would fail a valid payment, and the buyer would pay without getting the picture. This covers one process (the
+  // local server); separate function instances can still overlap.
+  let settling: Promise<unknown> = Promise.resolve();
+  const oneAtATime = <T>(run: () => Promise<T>): Promise<T> => {
+    const turn = settling.then(run, run);
+    settling = turn.catch(() => undefined);
+    return turn;
+  };
 
   return async (req) => {
     const adapter = requestAdapter(req);
@@ -105,6 +115,11 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
       return refuse(500, "The shop could not start. Nothing was charged.");
     }
 
+    return context.paymentHeader ? oneAtATime(() => answer(context)) : answer(context);
+  };
+
+  /** The 402 for an unpaid request; for a paid one, verify, settle on Arc, then the picture. */
+  async function answer(context: HTTPRequestContext): Promise<Response> {
     let result: Awaited<ReturnType<typeof httpServer.processHTTPRequest>>;
     try {
       // Unpaid: the 402 with the offer. Paid: verify, then `authorize` on Arc (the escrow flow settles before the handler).
@@ -141,5 +156,5 @@ export function pictureShop(config: PictureShopConfig): (req: Request) => Promis
       console.error(error);
       return json({}, 402);
     }
-  };
+  }
 }
