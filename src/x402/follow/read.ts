@@ -6,9 +6,10 @@
 // Reads start near the payment (its authorization block on Arc, the matching time on Arbitrum), not at the deploy
 // blocks, and keyed log pagers make every poll after the first read only the new blocks. Calls go one after another
 // on each chain: the public RPCs are shared with the other pages and rate-limit bursts.
-import { formatLog, isAddressEqual, parseEventLogs, toHex, type Address, type Hex, type Log } from "viem";
+import { formatLog, isAddressEqual, parseEventLogs, toHex, zeroAddress, type Address, type Hex, type Log } from "viem";
 import { logPager, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { plainError } from "../../components/errors";
+import { reporterAbi } from "../../data/abi";
 import { arcClient, homeClient, x402Reader } from "../clients";
 import { X402 } from "../config";
 import {
@@ -22,6 +23,7 @@ import {
   topicsOf,
 } from "./abi";
 import { blockAtOrBefore, chunks, type BlockInfo, type BlockSource } from "./blocks";
+import { storedBy, type DisputeTxsWithBridges } from "./bridges";
 import { noTxs, type CourtRead, type DisputeTxs, type PaymentTxs, type TxRef } from "./model";
 
 /** rpc.testnet.arc.io answers eth_getLogs over fewer than 10,000 blocks. */
@@ -155,19 +157,22 @@ export async function paymentAnchor(hash: Hex): Promise<{ fromBlock: bigint; hom
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// What each dispute's transaction says once: its message, its fee, its oracles' adapters
+// What each dispute's transaction says once: its message, its fee, its oracles and their reporters and adapters
 
 interface DisputeOnce {
   disputeHash?: Hex;
   messageId?: bigint;
   fee?: bigint;
-  /** The adapters that report the case's message on Arbitrum, and the ruling's on Arc; reports needed. */
+  /** The dispute's oracles (getDisputeOracles), and for each one, by index: its reporter on Arc. */
+  oracleIds: number[];
+  reporters: Address[];
+  /** The adapters that report the case's message on Arbitrum, and the ruling's on Arc, by index; reports needed. */
   homeAdapters: Address[];
   arcAdapters: Address[];
   threshold: number;
 }
 const disputesOnce = new Map<string, DisputeOnce>();
-const oracleWires = new Map<string, Promise<{ home: Address; arc: Address }>>();
+const oracleWires = new Map<string, Promise<{ reporter: Address; home: Address; arc: Address }>>();
 
 function oracleWire(id: bigint) {
   const key = String(id);
@@ -175,7 +180,7 @@ function oracleWire(id: bigint) {
   if (!p) {
     p = arcClient
       .readContract({ address: foreignGateway, abi: foreignGatewayReadAbi, functionName: "oracles", args: [id] })
-      .then(([, outboundAdapter, inboundAdapter]) => ({ home: outboundAdapter, arc: inboundAdapter }));
+      .then(([outboundReporter, outboundAdapter, inboundAdapter]) => ({ reporter: outboundReporter, home: outboundAdapter, arc: inboundAdapter }));
     p.catch(() => oracleWires.delete(key));
     oracleWires.set(key, p);
   }
@@ -192,7 +197,7 @@ async function disputeOnce(disputeID: bigint, opened: TxRef): Promise<DisputeOnc
     eventName: "DisputeRelayed",
     logs: receipt.logs.filter((l) => isAddressEqual(l.address, foreignGateway)),
   })[0];
-  const out: DisputeOnce = { homeAdapters: [], arcAdapters: [], threshold: 1 };
+  const out: DisputeOnce = { oracleIds: [], reporters: [], homeAdapters: [], arcAdapters: [], threshold: 1 };
   if (relayed) {
     const disputeHash = relayed.args._disputeHash;
     out.disputeHash = disputeHash;
@@ -213,6 +218,8 @@ async function disputeOnce(disputeID: bigint, opened: TxRef): Promise<DisputeOnc
     out.threshold = Math.max(1, Number(chosen.threshold));
     for (const id of chosen.oracleIDs) {
       const wire = await oracleWire(id);
+      out.oracleIds.push(Number(id));
+      out.reporters.push(wire.reporter);
       out.homeAdapters.push(wire.home);
       out.arcAdapters.push(wire.arc);
     }
@@ -231,6 +238,28 @@ function thresholdReport(logs: { address: Address; ref?: TxRef }[], adapters: Ad
     if (seen.size >= threshold) return log.ref;
   }
   return undefined;
+}
+
+/**
+ * What a reporter calls its bridge, from the reporter as the lightbulb pages read it (src/data/chain.ts): `PROVIDER()`
+ * first here, which every Veashi SDK reporter has (Axelar's has no `name()`: one call fewer on rate-limited RPCs), else
+ * `name()`. Kept once read; "" when neither answers, and the page then names it by its oracle ID. Never throws.
+ */
+const providers = new Map<string, string>();
+async function providerOf(reporter: Address): Promise<string> {
+  if (isAddressEqual(reporter, zeroAddress)) return "";
+  const key = reporter.toLowerCase();
+  const known = providers.get(key);
+  if (known !== undefined) return known;
+  try {
+    const name = await arcClient
+      .readContract({ address: reporter, abi: reporterAbi, functionName: "PROVIDER" })
+      .catch(() => arcClient.readContract({ address: reporter, abi: reporterAbi, functionName: "name" }));
+    providers.set(key, name);
+    return name;
+  } catch {
+    return "";
+  }
 }
 
 const unique = (addresses: Address[]) => [...new Map(addresses.map((a) => [a.toLowerCase(), a])).values()];
@@ -302,7 +331,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
     if (o.fee !== undefined) d.fee = o.fee;
   }
 
-  // Arbitrum: the delivery, the case, the ruling or the failure sent back, and Axelar's report of the case's message.
+  // Arbitrum: the delivery, the case, the ruling or the failure sent back, and each bridge's report of the case's message.
   const homeAddresses = unique([homeGateway, ...[...once.values()].flatMap((o) => o.homeAdapters)]);
   const homeRaw = await homeLogs((from, to) => getLogs(homeRpc, homeAddresses, [HOME_TOPICS], from, to), {
     fromBlock: anchor.homeFromBlock,
@@ -344,6 +373,17 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
         .filter((l) => l.eventName === "HashStored" && l.args.id === o.messageId)
         .map((l) => ({ address: l.address, ref: ref(l) }));
       d.carried = thresholdReport(reports, o.homeAdapters, o.threshold);
+      // Each bridge on its own, for the case's circuit: which one delivered the case to Arbitrum.
+      if (o.oracleIds.length > 0) {
+        const oracles: { id: number; provider: string }[] = [];
+        for (let i = 0; i < o.oracleIds.length; i++) oracles.push({ id: o.oracleIds[i], provider: await providerOf(o.reporters[i]) });
+        (d as DisputeTxsWithBridges).bridges = {
+          threshold: o.threshold,
+          oracles,
+          out: storedBy(reports, o.homeAdapters, o.oracleIds),
+          back: {},
+        };
+      }
     }
   }
 
@@ -352,7 +392,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
   const sentBack = latest && (latest.rulingSent ?? latest.creationFailed);
   if (back && sentBack) latest.sentBackAt = await blockTime("home", sentBack.block);
 
-  // Arc: the ruling or the failure arriving back, and Axelar's report of its message. Only once one was sent.
+  // Arc: the ruling or the failure arriving back, and each bridge's report of its message. Only once one was sent.
   if (returnMessage.size === 0) return txs;
   const arcAddresses = unique([foreignGateway, ...[...once.values()].flatMap((o) => o.arcAdapters)]);
   const firstOpened = opened.reduce((min, d) => (d.opened.block < min ? d.opened.block : min), opened[0].opened.block);
@@ -376,6 +416,8 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
         .filter((l) => l.eventName === "HashStored" && l.args.id === back)
         .map((l) => ({ address: l.address, ref: ref(l) }));
       d.carriedBack = thresholdReport(reports, o.arcAdapters, o.threshold);
+      const bridges = (d as DisputeTxsWithBridges).bridges;
+      if (bridges) bridges.back = storedBy(reports, o.arcAdapters, o.oracleIds);
     }
   }
   return txs;

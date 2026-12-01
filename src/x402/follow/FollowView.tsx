@@ -7,9 +7,9 @@ import type { FolderView } from "./folder";
 import { NowCard } from "./NowCard";
 import { PathPanel } from "./PathPanel";
 import { Phases } from "./Phases";
-import { casePath, chainNow, isFailureStep, nowView, type FollowRead, type Viewer } from "./model";
+import { chainNow, isFailureStep, nowView, type FollowRead, type Viewer } from "./model";
 
-// One payment, as read: the four steps, the answer, the dispute's path, the facts and the jurors' files. Presentational,
+// One payment, as read: the four steps, the answer, the dispute's circuit, the facts and the jurors' files. Presentational,
 // so the live page and the development preview of every state render the same thing.
 
 const Stack = styled.div`
@@ -43,7 +43,6 @@ export const FollowView: React.FC<{
   fresh?: React.ReactNode;
 }> = ({ hash, read, viewer, clockMs, folder, fresh }) => {
   const view = nowView(read, viewer);
-  const path = casePath(read);
   const p = read.status.payment;
   const secondsLeft = view.windowEnd !== undefined ? view.windowEnd - chainNow(read, clockMs) : undefined;
   const uri = p?.agreementURI ?? "";
@@ -72,7 +71,7 @@ export const FollowView: React.FC<{
           </p>
         </Panel>
       )}
-      {path && <PathPanel path={path} />}
+      <PathPanel read={read} />
       {p && (
         <div className="details">
           <PaymentPanel read={read} hash={hash} viewer={viewer} wide={uri === ""} />
