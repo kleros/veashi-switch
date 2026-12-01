@@ -15,10 +15,10 @@ export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> 
   // A value read from the chain: a grey line while it loads, "Not read" if the read failed, never a made-up number.
   const live = (value: string | null | undefined) =>
     value ?? (paramsError ? <span className="unread">Not read</span> : <SkeletonLine className="loading" $w="60%" $h={20} />);
-  const facts: { label: string; value: React.ReactNode; note?: string }[] = [
+  const facts: { label: string; value: React.ReactNode }[] = [
     { label: "Price", value: `${price()} USDC` },
     { label: "Time to dispute", value: live(params && formatDuration(params.windowSeconds)) },
-    { label: "Dispute fee", value: live(fee && `${fee} USDC`), note: "Not returned, even if you win" },
+    { label: "Dispute fee", value: live(fee && `${fee} USDC`) },
     { label: "Decided by", value: "Kleros jurors" },
   ];
   return (
@@ -37,7 +37,6 @@ export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> 
           <div key={f.label}>
             <dt>{f.label}</dt>
             <dd className="value">{f.value}</dd>
-            {f.note && <dd className="note">{f.note}</dd>}
           </div>
         ))}
       </Facts>
@@ -127,10 +126,6 @@ const Facts = styled.dl`
   .unread {
     color: var(--text-2);
     font-weight: 600;
-  }
-  .note {
-    color: var(--text-2);
-    font-size: 0.8125rem;
   }
   @media (max-width: 900px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
