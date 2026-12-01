@@ -132,7 +132,8 @@ const PROVIDER_NAMES: Record<string, string> = {
   axelar: "Axelar",
   cctp: "CCTP",
 };
-export const oracleDisplayName = (raw: string) => PROVIDER_NAMES[raw.toLowerCase()] ?? raw;
+/** A reporter's name for display; case and punctuation are ignored, so the SDK's "layer-zero" reads LayerZero. */
+export const oracleDisplayName = (raw: string) => PROVIDER_NAMES[raw.toLowerCase().replace(/[^a-z0-9]/g, "")] ?? raw;
 
 /** The SwitchError for a failure; before anything was sent it leads with "Cancelled before sending.". */
 export function toFailure(error: unknown, beforeSending: boolean, context: ErrorContext): SwitchError {

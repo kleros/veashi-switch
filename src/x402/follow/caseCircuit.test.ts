@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { circuitConnectors } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, messageLink, storedBy, usualCrossing, type BridgeFacts } from "./bridges";
+import { bridgeKind, bridgeName, messageLink, storedBy, cctpWait, type BridgeFacts } from "./bridges";
 import { caseCircuit, SLOW_CROSSING_S, slowCrossing, type CaseCircuitView } from "./caseCircuit";
 import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
 import { FIXTURES, NOW, type FixtureName } from "./fixtures";
@@ -47,7 +47,7 @@ describe("bridge names", () => {
   });
 });
 
-describe("how long a crossing usually takes", () => {
+describe("what a CCTP crossing waits for", () => {
   const facts = (threshold: number, ...providers: string[]): BridgeFacts => ({
     threshold,
     oracles: providers.map((provider, id) => ({ id, provider })),
@@ -55,12 +55,13 @@ describe("how long a crossing usually takes", () => {
     back: {},
   });
 
-  it("says about 20 minutes only when the threshold needs a CCTP bridge", () => {
-    expect(usualCrossing(facts(1, "cctp"))).toBe("about 20 minutes");
-    expect(usualCrossing(facts(2, "axelar", "cctp"))).toBe("about 20 minutes");
-    expect(usualCrossing(facts(1, "axelar", "cctp"))).toBe("a few minutes");
-    expect(usualCrossing(facts(1, "axelar"))).toBe("a few minutes");
-    expect(usualCrossing(undefined)).toBe("a few minutes");
+  it("speaks only when the threshold needs a CCTP bridge, with Circle's time for the leg", () => {
+    expect(cctpWait(facts(1, "cctp"), "arc")).toBe("Circle signs it within a minute, then someone delivers it by hand");
+    expect(cctpWait(facts(1, "cctp"), "arbitrum")).toBe("Circle signs it after about 20 minutes, then someone delivers it by hand");
+    expect(cctpWait(facts(2, "axelar", "cctp"), "arbitrum")).toMatch(/about 20 minutes/);
+    expect(cctpWait(facts(1, "axelar", "cctp"), "arbitrum")).toBeUndefined();
+    expect(cctpWait(facts(1, "axelar"), "arc")).toBeUndefined();
+    expect(cctpWait(undefined, "arbitrum")).toBeUndefined();
   });
 });
 

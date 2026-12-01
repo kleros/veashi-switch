@@ -169,10 +169,10 @@ export function guide(params?: DemoParams): Guide {
           {
             title: "Why a crossing waits",
             text:
-              "Some bridges carry a message only once the sending chain's blocks are final: CCTP v2 takes about 20 " +
-              "minutes each way. CCTP v2 has no relayer on this testnet, so someone fetches Circle's signature and " +
-              "delivers it. Once the bridges deliver, a delivery step hands the message on: on Arbitrum to the court, " +
-              "on Arc to the escrow. On this testnet these steps can take a while.",
+              "Some bridges carry a message only once the sending chain's blocks are final. With CCTP v2, Circle " +
+              "signs a message from Arc within a minute, but one from Arbitrum only after about 20 minutes. This " +
+              "testnet has no CCTP relayer, so someone delivers Circle's signature by hand. Then a delivery step " +
+              "hands the message on: on Arbitrum to the court, on Arc to the escrow.",
           },
           {
             title: "Who moves each step",
