@@ -91,7 +91,7 @@ export const FindPayment: React.FC<{ autoFocus?: boolean; onDone?: () => void }>
           }}
         />
         <p id={`${id}-msg`} className="msg" role="status">
-          {bad ? "A payment ID is 0x followed by 64 characters from 0-9 and a-f." : ""}
+          {bad ? "A payment ID is 0x and 64 hex characters (0-9, a-f)." : ""}
         </p>
       </div>
       <LibButton variant="secondary" text="Open" type="submit" disabled={value.trim() === ""} data-testid="x402-find-open" />

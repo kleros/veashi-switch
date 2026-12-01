@@ -62,14 +62,14 @@ const Fresh: React.FC<{
   return (
     <>
       <span data-testid="x402-fresh">
-        Read from the chains at {clockTime(read.readAt)}.{" "}
+        Read at {clockTime(read.readAt)} ·{" "}
         {refreshing
-          ? "Reading again…"
+          ? "reading again…"
           : every
-            ? `Reads again every ${every / 1000} s.`
+            ? `again every ${every / 1000} s`
             : notFound
-              ? `Stopped reading after ${NOT_FOUND_MS / 60_000} minutes.`
-              : "Final: no more reads needed."}
+              ? `stopped after ${NOT_FOUND_MS / 60_000} min`
+              : "final"}
         {!refreshing && !every && notFound && onReread && (
           <>
             {" "}
@@ -77,15 +77,13 @@ const Fresh: React.FC<{
           </>
         )}
       </span>
-      {linksLoading && <span>Reading the transaction links…</span>}
+      {linksLoading && <span>Loading links…</span>}
       {error && failedAt !== null && (
         <span className="stale" role="status">
-          Could not refresh at {clockTime(failedAt)}: {error} Showing the last read.
+          Refresh failed at {clockTime(failedAt)}, showing the last read: {error}
         </span>
       )}
-      {read.linksError && (
-        <span className="stale">Some transaction links could not be read: {read.linksError} The links already found stay.</span>
-      )}
+      {read.linksError && <span className="stale">Some links could not be read: {read.linksError}</span>}
     </>
   );
 };
@@ -124,7 +122,7 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
     if (q.isError && !q.isFetching) {
       return (
         <Callout tone="err" title="Could not read this payment" data-testid="x402-read-error">
-          <p>{plainError(q.error)} This page tries again by itself every 20 s.</p>
+          <p>{plainError(q.error)} Retrying every 20 s.</p>
           <p style={{ marginTop: 10 }}>
             <LibButton small variant="secondary" text="Try again now" type="button" onClick={() => void q.refetch()} />
           </p>
@@ -133,10 +131,10 @@ const Live: React.FC<{ hash: Hex }> = ({ hash }) => {
     }
     return (
       <Panel data-testid="x402-loading">
-        <Loader size="lg" label="Reading the payment on Arc Testnet…" />
+        <Loader size="lg" label="Reading the payment…" />
         {(slow || q.failureCount > 0) && (
           <p style={{ marginTop: 12, color: "var(--text-2)" }} role="status">
-            The public test network is slow or busy right now; still reading.
+            The testnet is slow right now; still reading.
           </p>
         )}
       </Panel>
@@ -244,8 +242,7 @@ export const X402PaymentPage: React.FC = () => {
       ) : (
         <Callout tone="err" title="This is not a payment ID" data-testid="x402-bad-hash">
           <p>
-            A payment ID is 0x followed by 64 characters from 0-9 and a-f, as in the link the buy page gives after a
-            payment. Paste one above to open it, or <Link to="/x402">see the live payments</Link>.
+            A payment ID is 0x and 64 hex characters. Paste one above, or <Link to="/x402">see the live payments</Link>.
           </p>
         </Callout>
       )}

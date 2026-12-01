@@ -197,38 +197,37 @@ describe("nowView: the answer first", () => {
 
   it("speaks to the buyer as you", () => {
     expect(nowView(FIXTURES["ruled-for-buyer"], "buyer").headline).toBe("The court sided with you");
-    expect(nowView(FIXTURES["ruled-for-buyer"], "buyer").lede).toBe("0.01 USDC is back in your wallet on Arc Testnet.");
+    expect(nowView(FIXTURES["ruled-for-buyer"], "buyer").lede).toBe("0.01 USDC is back in your wallet.");
     expect(nowView(FIXTURES.released, "buyer").headline).toBe("You released the payment");
-    expect(nowView(FIXTURES["window-open"], "buyer").lede).toMatch(/^You can check the file and dispute until /);
+    expect(nowView(FIXTURES["window-open"], "buyer").lede).toMatch(/^You can dispute until /);
   });
 
   it("says plainly when a step waits on the delivery, on the right chain", () => {
-    const arb = "Waiting for the delivery step on Arbitrum, which hands the case to the court. On this testnet it can take a while.";
-    const arc = "Waiting for the delivery step on Arc, which hands the answer to the escrow. On this testnet it can take a while.";
-    expect(nowView(FIXTURES["sent-carried"], "visitor").lede).toBe(`It reached Arbitrum. ${arb}`);
-    expect(nowView(FIXTURES["ruled-carried"], "visitor").lede).toBe(arc);
-    expect(nowView(FIXTURES["creation-failed-carried"], "visitor").lede).toContain(arc);
+    expect(nowView(FIXTURES["sent-carried"], "visitor").lede).toBe("It reached Arbitrum; waiting for the delivery step.");
+    expect(nowView(FIXTURES["ruled-carried"], "visitor").lede).toBe("It reached Arc; waiting for the delivery step.");
+    expect(nowView(FIXTURES["creation-failed-carried"], "visitor").lede).toBe("Waiting for the delivery step on Arc, then the window reopens.");
     expect(nowView(FIXTURES.sent, "visitor").lede).not.toContain("delivery step");
+    expect(nowView(FIXTURES.ruled, "visitor").lede).not.toContain("delivery step");
   });
 
   it("never says the jurors are voting unless the court says so, and gives the appeal deadline", () => {
     expect(nowView(FIXTURES["case-open"], "visitor").lede).not.toMatch(/voting|deciding/);
-    expect(nowView(FIXTURES["case-appeal"], "visitor").lede).toMatch(/Either side can appeal on Kleros Court until \d\d:\d\d\./);
-    expect(nowView(FIXTURES["case-voting"], "visitor").lede).toMatch(/Voting ends by \d\d:\d\d at the latest\./);
-    expect(nowView(FIXTURES["case-open"], "visitor").note).toBe("On Kleros Court the buyer is called the payer.");
+    expect(nowView(FIXTURES["case-appeal"], "visitor").lede).toMatch(/^Either side can appeal until \d\d:\d\d\.$/);
+    expect(nowView(FIXTURES["case-voting"], "visitor").lede).toMatch(/^Voting ends by \d\d:\d\d at the latest\.$/);
+    expect(nowView(FIXTURES["case-evidence"], "visitor").lede).toMatch(/^The jurors read the files until \d\d:\d\d at the latest\.$/);
   });
 
   it("says the merchant can collect once the window closes, not that it is paid then", () => {
     for (const viewer of ["buyer", "visitor"] as const) {
-      expect(nowView(FIXTURES["window-open"], viewer).lede).toMatch(/merchant can collect the money once the window closes/);
+      expect(nowView(FIXTURES["window-open"], viewer).lede).toMatch(/ until \d\d:\d\d; then the merchant can collect it\.$/);
     }
-    expect(nowView(FIXTURES.reopened, "visitor").lede).toMatch(/merchant can collect the money once it closes/);
+    expect(nowView(FIXTURES.reopened, "visitor").lede).toMatch(/^The buyer can dispute again until \d\d:\d\d; then the merchant can collect it\.$/);
   });
 
   it("says how long a closed window has waited for the merchant, with a waiting mark", () => {
     const v = nowView(FIXTURES["window-closed"], "visitor");
     expect(v.icon).toBe("clock");
-    expect(v.lede).toMatch(/^It closed 43 min ago and nobody has collected the 0\.01 USDC yet\./);
+    expect(v.lede).toBe("Closed 43 min ago; nobody has collected the 0.01 USDC yet.");
     expect(v.links[0].href).toMatch(/\/address\/0x9b724cb029F098a62f64F0163c35D708F0fb2aC4$/);
   });
 
@@ -250,10 +249,8 @@ describe("nowView: the answer first", () => {
     expect(nowView(read, "visitor").headline).toBe("10000 units of token 0x1111…1111 held in escrow");
   });
 
-  it("names the dispute fee that is not returned, from the chain", () => {
-    expect(nowView(FIXTURES["ruled-for-buyer"], "visitor").note).toBe(
-      "The 2.545 USDC dispute fee is not returned; that is a limit of this testnet demo.",
-    );
+  it("names the dispute fee that is not returned, from the chain, in the facts list", () => {
+    expect(feeFact(FIXTURES["ruled-for-buyer"])?.text).toBe("2.545 USDC, not returned");
   });
 
   it("runs a countdown while a dispute window is open", () => {
@@ -262,22 +259,53 @@ describe("nowView: the answer first", () => {
     expect(nowView(FIXTURES["case-open"], "visitor").windowEnd).toBeUndefined();
   });
 
-  it("tells a claimable juror fee refund from a claimed one", () => {
-    expect(nowView(FIXTURES.reopened, "visitor").note).toMatch(/can be refunded/);
-    expect(nowView(FIXTURES["reopened-closed"], "visitor").note).toMatch(/was refunded/);
+  it("tells a claimable juror fee refund from a claimed one, in the facts list", () => {
+    expect(feeFact(FIXTURES.reopened)).toEqual({ text: "2.545 USDC · juror part refundable" });
+    const claimed = feeFact(FIXTURES["reopened-closed"]);
+    expect(claimed?.text).toBe("2.545 USDC · juror part refunded");
+    expect(claimed?.refundTx).toBeDefined();
   });
 
-  it("words the fee in the facts list as the now card does", () => {
+  it("words the fee in the facts list", () => {
     expect(feeFact(FIXTURES["window-open"])).toBeUndefined();
-    expect(feeFact(FIXTURES["case-open"])?.text).toMatch(/^2\.545 USDC, not returned$/);
-    expect(feeFact(FIXTURES["ruled-for-buyer"])?.text).toMatch(/not returned$/);
-    expect(feeFact(FIXTURES["creation-failed-carried"])?.text).toMatch(/juror part can be refunded once the failure reaches Arc/);
-    expect(feeFact(FIXTURES.reopened)?.text).toMatch(/juror part can be refunded to the buyer/);
-    expect(nowView(FIXTURES.reopened, "visitor").note).toMatch(/can be refunded/);
-    const claimed = feeFact(FIXTURES["reopened-closed"]);
-    expect(claimed?.text).toMatch(/juror part was refunded/);
-    expect(claimed?.refundTx).toBeDefined();
+    expect(feeFact(FIXTURES["case-open"])?.text).toBe("2.545 USDC, not returned");
+    expect(feeFact(FIXTURES["creation-failed-carried"])?.text).toBe("2.545 USDC · juror part refundable once the failure reaches Arc");
     for (const name of ALL) expect(feeFact(FIXTURES[name])?.text ?? "", name).not.toMatch(/—/);
+  });
+
+  it("keeps the juror refund in the facts list when the fee's transaction was not read", () => {
+    const bare = (name: FixtureName) => ({ ...FIXTURES[name], txs: { refunds: [], disputes: [] } });
+    expect(feeFact(bare("reopened"))?.text).toBe("Juror part refundable");
+    expect(feeFact(bare("reopened-closed"))?.text).toBe("Juror part refunded");
+    expect(feeFact(bare("creation-failed"))?.text).toBe("Juror part refundable once the failure reaches Arc");
+    expect(feeFact(bare("case-open"))).toBeUndefined();
+  });
+
+  it("keeps an earlier failed dispute's juror refund when the reader gives no current dispute", () => {
+    for (const name of ["captured", "merchant-refunded", "window-closed"] as const) {
+      const base = FIXTURES[name];
+      const read = { ...base, status: { ...base.status, failedDisputes: [{ disputeID: 2n, refund: "claimable" as const }] } };
+      expect(feeFact(read)?.text, name).toBe("Juror part refundable");
+      const withTxs = { ...read, txs: { ...read.txs, disputes: FIXTURES["reopened-closed"].txs.disputes } };
+      const claimed = { ...withTxs, status: { ...withTxs.status, failedDisputes: [{ disputeID: 2n, refund: "claimed" as const }] } };
+      expect(feeFact(claimed), name).toMatchObject({ text: "2.545 USDC · juror part refunded" });
+      expect(feeFact(claimed)?.refundTx, name).toBeDefined();
+    }
+  });
+
+  it("gives every state a headline and one short line, with no note and no bridge named", () => {
+    for (const name of ALL) {
+      for (const viewer of ["buyer", "merchant", "visitor"] as const) {
+        const v = nowView(FIXTURES[name], viewer);
+        const where = `${name} as ${viewer}`;
+        expect(v.lede, where).toMatch(/^[A-Z0-9][^]*\.$/);
+        expect(v.lede.slice(0, -1), `${where}: one sentence`).not.toMatch(/[.;:!?]\s+[A-Z]/);
+        expect(v.lede.split(/\s+/).length, `${where}: ${v.lede}`).toBeLessThanOrEqual(14);
+        expect(v.note, where).toBeUndefined();
+        const text = [v.headline, v.lede, ...v.links.flatMap((l) => [l.label, l.href])].join(" ");
+        expect(text, where).not.toMatch(/axelar|layerzero|ccip|cctp/i);
+      }
+    }
   });
 
   it("uses no em dash anywhere a visitor reads", () => {

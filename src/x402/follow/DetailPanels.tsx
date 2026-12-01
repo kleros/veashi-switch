@@ -6,6 +6,7 @@ import { useCopy } from "../../components/Toast";
 import { Icon, LibButton, Panel, PanelHead } from "../../components/ui";
 import promisedPicture from "../buy/promised-bulb.png";
 import { X402 } from "../config";
+import { moneyWords } from "./facts";
 import type { FolderView } from "./folder";
 import {
   amountOf,
@@ -21,15 +22,16 @@ import {
   type Viewer,
 } from "./model";
 
-// The payment's facts (amounts, buyer, merchant, window, state) and, once disputed, what the jurors open: the
+// The payment's facts (price, where the money is, window, buyer, merchant, fee, case) and, once disputed, what the jurors open: the
 // agreement folder (board C3's case summary, and "Jurors see").
 
 
-const Facts = styled.dl<{ $wide: boolean }>`
+// Columns of at least 220 px: two beside the files panel, three or four across the page.
+const Facts = styled.dl`
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(${({ $wide }) => ($wide ? "220px" : "160px")}, 100%), 1fr));
-  gap: 16px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 18px 24px;
   > div {
     min-width: 0;
   }
@@ -94,26 +96,6 @@ const Ext: React.FC<{ href: string; children: React.ReactNode }> = ({ href, chil
   </a>
 );
 
-/** The payment's state in plain words, from the escrow's own status. */
-function stateWords(read: FollowRead): string {
-  const p = read.status.payment;
-  if (!p) return "Not found";
-  switch (p.status) {
-    case "Authorized":
-      return read.status.stage === "window-closed" ? "In escrow, window closed" : "In escrow, window open";
-    case "Disputed":
-      return "In escrow, disputed";
-    case "Resolved":
-      return "Ruled, payout pending";
-    case "Captured":
-      return "Paid to the merchant";
-    case "Voided":
-      return "Refunded to the buyer";
-    default:
-      return p.status;
-  }
-}
-
 /** A day and time on the visitor's clock: the date only when it is not today. */
 function dayAndTime(seconds: number): string {
   const at = new Date(seconds * 1000);
@@ -147,20 +129,13 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
   const d = read.status.dispute;
   const fee = feeFact(read);
   const usdc = amountOf(read.status);
-  const settled = read.status.stage === "settled";
-  const inEscrow = ["Authorized", "Disputed", "Resolved"].includes(p.status) ? p.authorizedAmount - p.capturedAmount : 0n;
-  // Settled: whatever was not captured went back to the buyer, whichever way it settled.
-  const refunded = settled ? p.authorizedAmount - p.capturedAmount : 0n;
   const windowRow = windowFact(read);
   return (
     <Panel aria-labelledby="x402-pay-h" data-testid="x402-payment-facts" $span={wide ? 12 : 6}>
       <PanelHead>
-        <div>
-          <h2 id="x402-pay-h">The payment</h2>
-          <p>Read from the escrow on Arc Testnet.</p>
-        </div>
+        <h2 id="x402-pay-h">The payment</h2>
       </PanelHead>
-      <Facts $wide={wide}>
+      <Facts>
         <div>
           <dt>Price</dt>
           <dd>
@@ -168,22 +143,8 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
           </dd>
         </div>
         <div>
-          <dt>In escrow now</dt>
-          <dd>
-            <span className="big">{usdc(inEscrow)}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Paid to the merchant</dt>
-          <dd>{usdc(p.capturedAmount)}</dd>
-        </div>
-        <div>
-          <dt>Refunded to the buyer</dt>
-          <dd>{usdc(refunded)}</dd>
-        </div>
-        <div>
           <dt>State</dt>
-          <dd>{stateWords(read)}</dd>
+          <dd data-testid="x402-money">{moneyWords(read)}</dd>
         </div>
         <div>
           <dt>{windowRow.label}</dt>
@@ -213,7 +174,7 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
               {fee.refundTx && (
                 <>
                   {" "}
-                  <Ext href={arcTxUrl(fee.refundTx.hash)}>Refund on the Arc explorer</Ext>
+                  <Ext href={arcTxUrl(fee.refundTx.hash)}>Refund</Ext>
                 </>
               )}
             </dd>
@@ -365,18 +326,14 @@ export const FilesPanel: React.FC<{
       <PanelHead>
         <div>
           <h2 id="x402-files-h">{noCase ? "The dispute files" : "What the jurors open"}</h2>
-          <p>
-            {noCase
-              ? "The court case was not opened, so no jurors saw these. A new dispute pins them again."
-              : "The buyer saved these files on IPFS when disputing. Jurors open them from there."}
-          </p>
+          {noCase && <p>No case was opened, so no juror saw these.</p>}
         </div>
       </PanelHead>
       {loading && !folder ? (
         <Loader label="Opening the files…" />
       ) : !folder?.agreementUrl ? (
         <p className="sub">
-          The agreement is recorded as <code>{uri}</code>, which is not an IPFS link the Court can open.
+          The agreement, <code>{uri}</code>, is not an IPFS link the Court can open.
         </p>
       ) : (
         <Files>
@@ -444,20 +401,20 @@ export const FilesPanel: React.FC<{
           {folder.hashMatches === false ? (
             <p className="verdict err" data-testid="x402-hash-verdict">
               <Icon.alert />
-              The file the buyer pinned is not the picture the agreement promised.
+              The pinned file is not the promised picture.
             </p>
           ) : folder.hashMatches === true ? (
             <p className="verdict ok" data-testid="x402-hash-verdict">
               <Icon.check />
-              The file the buyer pinned is the picture the agreement promised.
+              The pinned file is the promised picture.
             </p>
           ) : null}
           {folder.saltMatches !== undefined && (
             <p className={`verdict ${folder.saltMatches ? "plain" : "err"}`}>
               {folder.saltMatches ? <Icon.check /> : <Icon.alert />}
               {folder.saltMatches
-                ? "This agreement is the one the payment was signed with."
-                : "This agreement is not the one the payment was signed with, so it says nothing about what was promised."}
+                ? "This is the agreement the payment was signed with."
+                : "This is not the agreement the payment was signed with, so it says nothing about the promise."}
             </p>
           )}
           <p className="links">
@@ -473,7 +430,7 @@ export const FilesPanel: React.FC<{
             )}
             {folder.folderUrl && (
               <a href={folder.folderUrl} target="_blank" rel="noreferrer">
-                The whole folder
+                Whole folder
                 <Icon.external />
               </a>
             )}

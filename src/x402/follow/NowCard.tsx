@@ -4,7 +4,8 @@ import { Icon, Panel } from "../../components/ui";
 import { Mark } from "./icons";
 import { formatLeft, type NowView, type Tone } from "./model";
 
-// The answer, first and large: what is true now and what happens next (boards C3's status line and C4's result card).
+// The answer, first and large: a headline and one short line (what is true now, or what happens next), with the time
+// left to dispute beside the headline while a window runs.
 
 const toneCss: Record<Tone, ReturnType<typeof css>> = {
   ok: css`
@@ -58,21 +59,33 @@ const Card = styled(Panel)<{ $tone: Tone }>`
     display: grid;
     gap: 8px;
   }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
   h2 {
     font-size: 1.75rem;
     line-height: 1.2;
     overflow-wrap: anywhere;
+    min-width: 0;
   }
   .left {
-    font-size: var(--fs-lg);
+    font-size: var(--fs-md);
     font-weight: 600;
     color: var(--tone);
+    background: var(--tone-bg);
+    border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+    border-radius: 999px;
+    padding: 3px 12px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .lede {
     font-size: var(--fs-lg);
-    color: var(--text);
-    max-width: 62ch;
+    color: var(--text-2);
+    max-width: 70ch;
   }
   .note {
     color: var(--text-2);
@@ -158,14 +171,16 @@ export const NowCard: React.FC<{
         <MarkIcon />
       </span>
       <div className="main">
-        <h2 id="x402-now-h" tabIndex={-1}>
-          {view.headline}
-        </h2>
-        {secondsLeft !== undefined && (
-          <p className="left" data-testid="x402-window-left">
-            {secondsLeft > 0 ? `${formatLeft(secondsLeft)} left to dispute` : "The dispute window just closed"}
-          </p>
-        )}
+        <div className="head">
+          <h2 id="x402-now-h" tabIndex={-1}>
+            {view.headline}
+          </h2>
+          {secondsLeft !== undefined && (
+            <span className="left" data-testid="x402-window-left" role="timer">
+              {secondsLeft > 0 ? `${formatLeft(secondsLeft)} left` : "Window closed"}
+            </span>
+          )}
+        </div>
         <p className="lede">{view.lede}</p>
         {view.note && <p className="note">{view.note}</p>}
       </div>
