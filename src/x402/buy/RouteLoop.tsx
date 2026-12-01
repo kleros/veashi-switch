@@ -57,10 +57,8 @@ export const RouteLoop: React.FC<{
         <span className="axelar top" aria-hidden="true">
           over bridges
         </span>
-        <i className="line g2" aria-hidden="true" />
         <i className="corner down" aria-hidden="true" />
         <i className="corner left" aria-hidden="true" />
-        <i className="line g3 back" aria-hidden="true" />
         <i className="line ax2 dashed back" aria-hidden="true" />
         <span className="axelar bottom" aria-hidden="true">
           over bridges
@@ -237,40 +235,17 @@ const Wide = styled.div`
     border-left: 0;
     border-right: 8px solid var(--arrow-idle);
   }
-  .g2::after {
-    display: none;
-  }
-  .g3.back::after {
-    display: none;
-  }
   .g1 {
     grid-area: g1;
   }
   .ax1 {
     grid-area: ax1;
   }
-  .g2 {
-    grid-area: g2;
-    margin-right: 0;
-  }
-  .g3 {
-    grid-area: g3;
-    margin-right: 0;
-  }
   .ax2 {
     grid-area: ax2;
   }
   .g4 {
     grid-area: g4;
-  }
-  .g3.back::before {
-    content: "";
-    position: absolute;
-    top: -6px;
-    left: -2px;
-    border: 5px solid transparent;
-    border-right: 8px solid var(--arrow-idle);
-    border-left: 0;
   }
   .axelar {
     font-size: var(--fs-sm);
@@ -288,16 +263,22 @@ const Wide = styled.div`
     align-self: end;
     margin-bottom: -2px;
   }
-  /* Court -> jurors: on from the top row's line, then down into the jurors' node */
+  /* Court -> jurors and jurors -> ruling sent: each is ONE bordered box spanning the gap column and the jurors' column,
+     so the line and its bend are a single stroke with no joint. It starts 6px right of the court node and its right edge
+     sits on the middle of the jurors' column: (100% - 56px) / 2 is half that column, as 100% is the gap (56px) plus it.
+     Its horizontal stroke (2px) is centred on the row's middle, like the other lines: the box ends 1px past 50%. */
   .corner {
-    width: 50%;
+    grid-column: 6 / 8;
+    justify-self: start;
+    margin-left: 6px;
+    width: calc((100% - 56px) / 2 + 50px);
+    height: calc(50% + 1px + var(--row-gap));
     border: 0 solid var(--arrow-idle);
     position: relative;
   }
   .corner.down {
-    grid-area: c1;
+    grid-row: 2;
     align-self: end;
-    height: calc(50% + var(--row-gap));
     margin-bottom: calc(-1 * var(--row-gap));
     border-top-width: 2px;
     border-right-width: 2px;
@@ -312,15 +293,23 @@ const Wide = styled.div`
     border-top: 8px solid var(--arrow-idle);
     border-bottom: 0;
   }
-  /* jurors -> ruling sent back: out of the jurors' node, down, then left into the bottom row's line */
+  /* jurors -> ruling sent: out of the jurors' node, down, then left, ending in an arrowhead at the ruling-sent node */
   .corner.left {
-    grid-area: c2;
+    grid-row: 4;
     align-self: start;
-    height: calc(50% + var(--row-gap));
     margin-top: calc(-1 * var(--row-gap));
     border-bottom-width: 2px;
     border-right-width: 2px;
     border-bottom-right-radius: 10px;
+  }
+  .corner.left::before {
+    content: "";
+    position: absolute;
+    bottom: -6px;
+    left: -2px;
+    border: 5px solid transparent;
+    border-right: 8px solid var(--arrow-idle);
+    border-left: 0;
   }
   ${Node} {
     min-width: 0;
