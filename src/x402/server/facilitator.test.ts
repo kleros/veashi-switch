@@ -20,7 +20,7 @@ const builds = [
 ] as const;
 
 const RELAYER = "0x00F89b5C19F8817827838C7cDf51C111CA5ED9f8" as Address;
-// Arc's figures from the live run of 1 Dec (decision 33): 22,738 token units of gas for one authorize.
+// Arc's figures from a live run on 1 Dec 2026: 22,738 token units of gas for one authorize.
 const GAS_USED = 113_690n;
 const GAS_PRICE = 200_000_000_000n; // 200 gwei in Arc's 18-decimal native USDC
 const GAS_UNITS = gasInUsdcUnits(GAS_USED, GAS_PRICE);

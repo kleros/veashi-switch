@@ -1,6 +1,6 @@
 // The x402 demo on Arc testnet: Kleros-arbitrated x402 payments (kleros-x402, KlerosGatewayCaptureAuthorizer), the
-// Court on Arbitrum Sepolia reached over Veashi (Axelar). Every value here is public and was read from the chains or the
-// deploy records (agent-workflow runs/2026-11-28/x402-crosschain-escrow, decisions 32-34).
+// Court on Arbitrum Sepolia reached over Veashi. Every value here is public and was read from the chains or the
+// deployment transactions.
 import type { Address, Hex } from "viem";
 
 export const X402 = {
@@ -22,7 +22,7 @@ export const X402 = {
   /** USDC on Arc: the ERC-20 reads the native balance in 6 decimals; native (gas, arbitration fee) uses 18. */
   usdc: "0x3600000000000000000000000000000000000000" as Address,
   usdcDecimals: 6,
-  /** KlerosGatewayCaptureAuthorizer, deployed 1 Dec 2026 (decision 32); governor = the x402 deployer. */
+  /** KlerosGatewayCaptureAuthorizer, deployed 1 Dec 2026; governor = the x402 deployer. */
   operator: "0x9b724cb029F098a62f64F0163c35D708F0fb2aC4" as Address,
   operatorFromBlock: 74933790n,
   /** Coinbase AuthCaptureEscrow v1.1 (canonical) and the ERC-3009 collector. */
@@ -41,7 +41,7 @@ export const X402 = {
   priceUnits: 10_000n,
   /**
    * Payments made before the page existed, shown in the feed even after they leave its block window:
-   * the script runs of 1 Dec 2026 (decisions 33-34).
+   * the scripted test runs of 1 Dec 2026.
    */
   seedPayments: [
     "0x085aa0d4832aaddef586093f766f733d1bbb53ecf5df749f5e6be0f102d39c2e", // disputed: dispute 2, court case 221

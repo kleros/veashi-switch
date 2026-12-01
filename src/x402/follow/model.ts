@@ -160,7 +160,7 @@ export function formatAgo(seconds: number): string {
 /** Arc's native USDC, in which the dispute fee is paid: 18 decimals. */
 export const nativeUsdc = (wei: bigint) => formatAmount(wei, 18, "USDC");
 
-/** What a ruling means on this escrow. 0 is the court refusing to arbitrate, which pays the merchant here (decision 32). */
+/** What a ruling means on this escrow. 0 is the court refusing to arbitrate, which pays the merchant here (the escrow's rule()). */
 export function rulingWords(ruling: bigint | undefined): { short: string; winner: "buyer" | "merchant" } {
   if (ruling === 1n) return { short: "refund the buyer", winner: "buyer" };
   if (ruling === 2n) return { short: "pay the merchant", winner: "merchant" };
