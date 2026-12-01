@@ -1,13 +1,13 @@
 // Step 1: the offer and the visitor's way to it. The picture (blurred until bought), its price and the terms read
-// live (escrow, window, court, dispute fee), then three things to have ready (a wallet, Arc, test USDC) and the one
-// signature that pays. What the signature does is written next to the button, before the wallet opens.
+// live as a compact list (escrow, window, court, jurors, dispute fee, dispute gas), then three things to have ready
+// (a wallet, Arc, test USDC) and the one signature that pays. Explanations live in "How it works", not here.
 import React from "react";
 import styled from "styled-components";
 import { Callout, Icon, LibButton } from "../../components/ui";
 import { Loader } from "../../components/Loader";
 import { formatAmount, formatBalance, shortAddress } from "../../components/format";
 import { X402 } from "../config";
-import { shortfallFor, type DisputeTerms, type Funds } from "./costs";
+import { DISPUTE_GAS_ALLOWANCE, shortfallFor, type DisputeTerms, type Funds } from "./costs";
 import { formatDuration } from "./model";
 import { ActionBar, arcAddress, Ext, Facts, Phases, Section, type PhaseRow } from "./parts";
 import type { ShopOffer } from "./shop";
@@ -32,6 +32,8 @@ export function buyPhaseRows(phase: BuyPhase): PhaseRow[] {
 
 export const usdc = (units: bigint) => formatAmount(units, X402.usdcDecimals, "USDC");
 export const nativeUsdc = (wei: bigint) => formatAmount(wei, 18, "USDC");
+/** The gas a dispute transaction may cost at most, as the funds check counts it ("0.03 USDC"). */
+export const disputeGas = () => nativeUsdc(DISPUTE_GAS_ALLOWANCE);
 
 export const BuyPanel: React.FC<{
   offer: Load<ShopOffer>;
@@ -49,6 +51,7 @@ export const BuyPanel: React.FC<{
   const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
   const t = terms.state === "ready" ? terms.value : null;
   const busy = phase !== "idle";
+  const unread = terms.state === "loading" ? "…" : "Unknown";
   const ready = offer.state === "ready" && !!wallet.address && wallet.onArc && funds !== "empty" && funds !== "unknown";
   const why = !wallet.address
     ? "Connect a wallet first."
@@ -59,7 +62,7 @@ export const BuyPanel: React.FC<{
           ? "Your balance could not be read. Read it again above."
           : "Reading your balance."
         : funds === "empty"
-          ? `Your wallet needs at least ${usdc(price)}. Get test USDC from the faucet first.`
+          ? `Your wallet needs at least ${usdc(price)}.`
           : offer.state !== "ready"
             ? "The merchant's offer has not loaded."
             : null;
@@ -68,12 +71,9 @@ export const BuyPanel: React.FC<{
       <header>
         <div>
           <h2 id="buy-h">Buy</h2>
-          <p>One picture from the demo merchant. The merchant sends the wrong file now and then, on purpose, so you can dispute.</p>
+          <p>The merchant sends the wrong file sometimes, on purpose.</p>
         </div>
-        <Testnet>
-          <b>Public testnets only</b>
-          <span>Test tokens have no value.</span>
-        </Testnet>
+        <Testnet title="Public testnets only: test tokens have no value">Test tokens only</Testnet>
       </header>
 
       <Offer>
@@ -82,16 +82,12 @@ export const BuyPanel: React.FC<{
         </div>
         <div className="what">
           <h3>Lit bulb</h3>
-          <p>
-            A PNG picture of a lit light bulb. Its SHA-256 goes into the agreement you sign, so anyone can check the file
-            you get.
-          </p>
           <p className="price" data-testid="price">
             {usdc(price)}
           </p>
           {offer.state === "ready" ? (
             <p className="hash">
-              SHA-256{" "}
+              PNG · SHA-256{" "}
               <span className="mono" title={offer.value.sha256}>
                 {`${offer.value.sha256.slice(0, 8)}…${offer.value.sha256.slice(-8)}`}
               </span>
@@ -110,18 +106,24 @@ export const BuyPanel: React.FC<{
             </dd>
           </div>
           <div>
-            <dt>Time to check the file</dt>
-            <dd>{t ? formatDuration(Number(t.disputeWindow)) : terms.state === "loading" ? "…" : "Unknown"}</dd>
+            <dt>Dispute window</dt>
+            <dd>{t ? formatDuration(Number(t.disputeWindow)) : unread}</dd>
           </div>
           <div>
             <dt>Court</dt>
-            <dd>
-              {t?.court != null ? `Kleros court ${t.court}, ${t.jurors} jurors` : terms.state === "loading" ? "…" : "Unknown"}
-            </dd>
+            <dd>{t?.court != null ? `Kleros court ${t.court}` : unread}</dd>
+          </div>
+          <div>
+            <dt>Jurors</dt>
+            <dd>{t?.jurors != null ? String(t.jurors) : unread}</dd>
           </div>
           <div>
             <dt>Dispute fee</dt>
-            <dd>{t ? `${nativeUsdc(t.arbitrationCost)}, not returned` : terms.state === "loading" ? "…" : "Unknown"}</dd>
+            <dd>{t ? `${nativeUsdc(t.arbitrationCost)}, not returned` : unread}</dd>
+          </div>
+          <div>
+            <dt>Dispute gas</dt>
+            <dd>up to {disputeGas()}</dd>
           </div>
         </Facts>
       </Offer>
@@ -136,7 +138,7 @@ export const BuyPanel: React.FC<{
       )}
       {terms.state === "error" && (
         <Callout tone="warn" title="Arc did not answer" data-testid="terms-error">
-          <p>The court, window and fee could not be read: {terms.message}</p>
+          <p>Window, court and fee unread: {terms.message}</p>
           <p style={{ marginTop: 8 }}>
             <LibButton small variant="secondary" type="button" text="Read them again" onClick={onRetryTerms} />
           </p>
@@ -194,7 +196,7 @@ export const BuyPanel: React.FC<{
                 />
               </span>
             ) : (
-              <span className="v muted">Arc Testnet, once connected</span>
+              <span className="v muted">Arc Testnet</span>
             )}
           </div>
         </li>
@@ -206,9 +208,7 @@ export const BuyPanel: React.FC<{
             <span className="k">Test USDC</span>
             {!wallet.address || !wallet.onArc ? (
               <span className="v muted">
-                <span>
-                  From <Ext href={X402.faucetUrl}>Circle's faucet</Ext>, on Arc Testnet
-                </span>
+                <Ext href={X402.faucetUrl}>Circle's faucet</Ext>
               </span>
             ) : balance?.error ? (
               <span className="v" data-testid="balance-error">
@@ -231,7 +231,7 @@ export const BuyPanel: React.FC<{
                     ? "enough for a picture and a dispute"
                     : funds === "picture-only"
                       ? t
-                        ? `enough for the picture; a dispute (${nativeUsdc(t.arbitrationCost)} plus gas) needs ` +
+                        ? `enough for the picture; a dispute needs ` +
                           `${nativeUsdc(shortfallFor(balance.value, price, t.arbitrationCost))} more`
                         : "enough for the picture"
                       : "not enough yet"}
@@ -258,10 +258,7 @@ export const BuyPanel: React.FC<{
           {busy ? (
             <Phases rows={buyPhaseRows(phase)} data-testid="buy-phases" />
           ) : (
-            <p data-testid="buy-explainer">
-              Your wallet asks for one signature, free and with no gas. It lets the Kleros escrow take {usdc(price)} from
-              your wallet for this picture. The merchant's server puts it on Arc and pays the gas.
-            </p>
+            <p data-testid="buy-explainer">One free signature, no gas.</p>
           )}
           {error && (
             <p role="alert" className="err-line" data-testid="buy-error">
@@ -289,31 +286,23 @@ export const BuyPanel: React.FC<{
   );
 };
 
-const Testnet = styled.div`
-  display: grid;
-  gap: 2px;
-  text-align: right;
-  b {
-    color: var(--warn);
-    font-weight: 600;
-  }
-  span {
-    font-size: var(--fs-sm);
-    color: var(--text-2);
-  }
-  @media (max-width: 640px) {
-    text-align: left;
-  }
+const Testnet = styled.span`
+  color: var(--warn);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 `;
 
 const Offer = styled.div`
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) minmax(0, 1.25fr);
+  /* the name and price take their own width; the six terms fill the rest, three by two */
+  grid-template-columns: 168px max-content minmax(0, 1fr);
   gap: 24px 32px;
-  align-items: start;
+  /* the picture and the terms box share top and bottom; the name and price sit between them, centred */
+  align-items: stretch;
   .pic {
     width: 168px;
-    height: 168px;
+    min-height: 168px;
     border-radius: var(--r-lg);
     background: var(--bulb-glass);
     display: grid;
@@ -329,7 +318,7 @@ const Offer = styled.div`
   .what {
     display: grid;
     gap: 6px;
-    align-content: start;
+    align-content: center;
   }
   .what h3 {
     font-size: var(--fs-lg);
@@ -343,17 +332,26 @@ const Offer = styled.div`
     font-size: 2rem;
     font-weight: 700;
     line-height: 1.2;
-    margin-top: 6px;
     font-variant-numeric: tabular-nums;
   }
   .what .hash {
     font-size: var(--fs-sm);
   }
+  .what .hash .mono {
+    white-space: nowrap;
+  }
   .terms {
     padding: 16px 20px;
     border-radius: var(--r-lg);
     background: var(--surface-2);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 24px;
+    align-content: center;
+  }
+  @media (max-width: 1180px) and (min-width: 961px) {
+    .terms {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   @media (max-width: 960px) {
     grid-template-columns: 168px minmax(0, 1fr);
@@ -372,12 +370,31 @@ const Offer = styled.div`
       width: 96px;
       height: 96px;
     }
+    .pic {
+      min-height: 112px;
+    }
     .what .price {
       font-size: 1.5rem;
     }
+    /* a compact list on a phone: the label left, the value right, one row each */
     .terms {
       grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
       padding: 14px 16px;
+    }
+    .terms > div {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .terms dt {
+      flex: none;
+    }
+    .terms dd {
+      margin: 0;
+      text-align: right;
+      min-width: 0;
     }
   }
 `;

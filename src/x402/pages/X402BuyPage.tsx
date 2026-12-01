@@ -22,7 +22,7 @@ import {
   stepOf,
   type LocalMove,
 } from "../buy/model";
-import { CourtPanel, CROSSING_NOTE, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
+import { CourtPanel, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
 import { Section, Steps, TxLink, type StepNotes } from "../buy/parts";
 import { paymentRange } from "../buy/range";
 import { RouteLoop } from "../buy/RouteLoop";
@@ -214,10 +214,7 @@ const BuyStep: React.FC<{
       <PageHead>
         <div>
           <h1>Buy a picture, let Kleros check it</h1>
-          <p>
-            Pay with x402 on Arc. The money waits in escrow. If the file is wrong, you dispute, and the Kleros court on
-            Arbitrum decides who gets it; the answer comes back to Arc.
-          </p>
+          <p>Pay with x402 on Arc. Kleros Court settles a wrong file.</p>
         </div>
         <ButtonLink to="/x402">Back to home</ButtonLink>
       </PageHead>
@@ -225,8 +222,7 @@ const BuyStep: React.FC<{
         {invalidParam && (
           <Callout tone="warn" title="That is not a payment hash">
             <p>
-              <span className="mono">{invalidParam}</span> is not 0x and 64 hex characters. Buy a new picture below, or
-              open a payment from the home page.
+              <span className="mono">{invalidParam}</span> is not 0x and 64 hex characters.
             </p>
           </Callout>
         )}
@@ -246,11 +242,8 @@ const BuyStep: React.FC<{
         <Section aria-labelledby="route-h" data-testid="route-preview">
           <header>
             <div>
-              <h2 id="route-h">Where the money and the case go</h2>
-              <p>
-                Without a dispute, the money stays in escrow and the merchant can collect it once the window closes. With
-                one, the case makes this loop.
-              </p>
+              <h2 id="route-h">Where a dispute goes</h2>
+              <p>No dispute: the merchant collects once the window closes.</p>
             </div>
           </header>
           <RouteLoop
@@ -262,7 +255,6 @@ const BuyStep: React.FC<{
               jurors: t?.jurors ?? null,
             })}
           />
-          <p className="why">{CROSSING_NOTE}</p>
         </Section>
       </Stack>
     </>
@@ -497,18 +489,14 @@ const PaymentFlow: React.FC<{
         {arrival?.deliveryError && !record?.delivered && (
           <Callout tone="warn" title="Paid, but the file is not in this browser" data-testid="delivery-error">
             <p>{arrival.deliveryError}</p>
-            <p style={{ marginTop: 8 }}>
-              The payment is in escrow all the same. This page cannot show the file or open a dispute with it.
-            </p>
+            <p style={{ marginTop: 8 }}>It is in escrow; without the file, this page cannot open a dispute.</p>
           </Callout>
         )}
         {record?.receipt && status && record.receipt.status !== 200 && status.stage !== "not-found" && (
           <Callout tone="warn" title="The merchant took the payment but sent no file" data-testid="no-file">
             <p>
-              Arc shows the payment in escrow, but the merchant's answer was{" "}
-              {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. The merchant did not deliver.
-              If you do nothing, it can collect the money once the window closes, and this page cannot open a dispute
-              without the file. Releasing pays the merchant now.
+              Its answer: {record.receipt.status ? `status ${record.receipt.status}` : "lost on the way"}. Without the file,
+              this page cannot open a dispute.
             </p>
           </Callout>
         )}
@@ -549,7 +537,7 @@ const PaymentFlow: React.FC<{
         )}
         {record?.receipt?.settlement?.transaction && (
           <p className="why" data-testid="authorize-tx">
-            The merchant's server put your payment on Arc in <TxLink hash={record.receipt.settlement.transaction} />.
+            Put on Arc by the merchant's server: <TxLink hash={record.receipt.settlement.transaction} />
           </p>
         )}
       </Stack>
@@ -623,7 +611,7 @@ const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean; polling:
   const until = expiry ? new Date(Number(expiry) * 1000) : null;
   if (!recordRead) return null;
   const again = polling ? (
-    " This page reads Arc again every few seconds."
+    " Reading again every few seconds."
   ) : (
     <>
       {" "}
@@ -634,16 +622,14 @@ const NotFound: React.FC<{ record?: PaymentRecord; recordRead: boolean; polling:
     <Callout tone="info" title="Arc shows no payment with this hash yet" data-testid="not-found">
       {record ? (
         <p>
-          You signed it in this browser.{" "}
           {until && until.getTime() > Date.now()
-            ? `Your signature stays valid until ${until.toLocaleTimeString("en-GB")}; ` +
-              "if no payment shows by then, nothing was taken."
-            : "Your signature has expired, so nothing more can be taken with it."}
+            ? `Signed here, valid until ${until.toLocaleTimeString("en-GB")}: if nothing shows by then, nothing was taken.`
+            : "Signed here; the signature expired, so nothing more can be taken with it."}
           {again}
         </p>
       ) : (
         <p>
-          Check the hash, or open the payment from the home page. If you just paid, it can take a few seconds to show.
+          Check the hash; a new payment takes a moment to show.
           {again}
         </p>
       )}

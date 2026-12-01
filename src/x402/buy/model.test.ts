@@ -87,6 +87,8 @@ describe("offeredMoves", () => {
     const moves = offeredMoves(status("window-open"), 30, PAYER, true, false);
     expect(moves).toMatchObject({ release: true, dispute: false });
     expect(moves.reason).toMatch(/does not hold the file/);
+    // X402BuyPage swaps this reason for "the merchant sent no file" by its opening words: keep them
+    expect(moves.reason?.startsWith("This browser does not hold")).toBe(true);
   });
   it("offers a new dispute after a case that could not open reopened the window", () => {
     expect(offeredMoves(status("case-not-opened", dispute("reopened")), 30, PAYER, true, true).dispute).toBe(true);

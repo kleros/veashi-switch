@@ -87,8 +87,7 @@ export function offeredMoves(
       release: true,
       dispute: false,
       reason:
-        "This browser does not hold the file you received for this payment, so it cannot open a dispute. " +
-        "Open it in the browser you bought with.",
+        "This browser does not hold the file you received, so it cannot open a dispute. Use the browser you bought with.",
     };
   return { open, release: true, dispute: true, reason: null };
 }
@@ -97,9 +96,9 @@ export function offeredMoves(
 export const LOOP = [
   { id: "pay", title: "Pay into escrow", chain: "arc" },
   { id: "sent", title: "Dispute sent", chain: "arc" },
-  { id: "court", title: "Court gets the case", chain: "arb" },
+  { id: "court", title: "Case opens", chain: "arb" },
   { id: "jurors", title: "Jurors decide", chain: "arb" },
-  { id: "back", title: "Ruling sent back", chain: "arb" },
+  { id: "back", title: "Ruling sent", chain: "arb" },
   { id: "arrives", title: "Ruling arrives", chain: "arc" },
   { id: "money", title: "Money moves", chain: "arc" },
 ] as const;
@@ -168,13 +167,13 @@ export function caseLine(step: KlerosX402DisputeStep | undefined): string {
   switch (step) {
     case undefined:
     case "sent":
-      return "Your dispute is crossing to Arbitrum over Axelar.";
+      return "Your dispute is crossing to Arbitrum.";
     case "delivered":
-      return "Your dispute is on Arbitrum. Waiting for the court case to open.";
+      return "Your dispute is on Arbitrum, waiting for the court case to open.";
     case "case-open":
-      return "The court has the case. Its page on Kleros Court shows where the jurors are.";
+      return "The court has the case.";
     case "ruled":
-      return "The jurors ruled. The ruling is on its way back to Arc.";
+      return "The jurors ruled; the ruling is on its way to Arc.";
     case "ruling-received":
     case "settlement-deferred":
       return "The ruling is on Arc. The money moves when it is applied.";
@@ -182,9 +181,9 @@ export function caseLine(step: KlerosX402DisputeStep | undefined): string {
       return "The ruling was applied.";
     case "creation-failed":
     case "failure-received":
-      return "The court could not open the case. The payment opens to a new dispute once that news reaches Arc.";
+      return "The payment opens to a new dispute once that news reaches Arc.";
     case "reopened":
-      return "The court could not open the case. The payment is open to a new dispute again.";
+      return "The payment is open to a new dispute again, for a short window.";
   }
 }
 
@@ -202,7 +201,7 @@ export function payoutOf(status: KlerosX402PaymentStatus | undefined, local: Loc
     return {
       tone: "info",
       title: "The window closed without a dispute",
-      body: `The merchant can now collect the ${amount}. Nobody can dispute this payment any more.`,
+      body: `The merchant can now collect the ${amount}.`,
       to: "shop",
     };
   if (status?.stage === "settled") {

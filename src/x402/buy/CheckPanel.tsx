@@ -1,13 +1,14 @@
 // Step 2: what was promised next to what arrived, the hash verdict, and the buyer's two moves while the window is
-// open: release (pay the merchant now) or dispute (pin the files, pay the court fee, send the case). Each move says what
-// the wallet will ask before it opens, then shows its phases, and stays on screen after it finished.
+// open: release (pay the merchant now) or dispute (pin the files, pay the court fee, send the case). What each move
+// costs is a short facts list next to the buttons (the why is in "How it works"); a move then shows its phases, and
+// stays on screen after it finished.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import type { Hex } from "viem";
 import { Callout, LibButton } from "../../components/ui";
 import { X402 } from "../config";
 import type { DisputePhase, ReleasePhase } from "./actions";
-import { nativeUsdc } from "./BuyPanel";
+import { disputeGas, nativeUsdc } from "./BuyPanel";
 import type { DisputeTerms, Funds } from "./costs";
 import type { FileCheck } from "./hash";
 import type { Offered } from "./model";
@@ -51,7 +52,8 @@ export function releaseRows(state: Extract<MoveState, { kind: "release" }>): Pha
   });
 }
 
-export function disputeRows(state: Extract<MoveState, { kind: "dispute" }>, fee: string): PhaseRow[] {
+/** `courtFee`: the fee as a phrase, "2.545 USDC court fee", or "the court fee" while it is unread. */
+export function disputeRows(state: Extract<MoveState, { kind: "dispute" }>, courtFee: string): PhaseRow[] {
   const rows: { key: DisputePhase; text: string; done: string }[] = [
     { key: "sign", text: "Sign the pin request in your wallet (free)", done: "Pin request signed" },
     { key: "pin", text: "Pinning the agreement and your file for the jurors", done: "Agreement and file pinned for the jurors" },
@@ -60,7 +62,7 @@ export function disputeRows(state: Extract<MoveState, { kind: "dispute" }>, fee:
       text: "Reading the pinned files back, as jurors will (up to a minute)",
       done: "Pinned files read back, as jurors will",
     },
-    { key: "confirm", text: `Confirm the dispute in your wallet: ${fee} court fee plus gas`, done: `Dispute confirmed in your wallet: ${fee} court fee` },
+    { key: "confirm", text: `Confirm the dispute in your wallet: ${courtFee} plus gas`, done: `Dispute confirmed in your wallet: ${courtFee}` },
     { key: "mining", text: "Waiting for Arc to confirm it", done: "Dispute opened on Arc" },
   ];
   const at = rows.findIndex((r) => r.key === state.phase);
@@ -122,6 +124,8 @@ export const CheckPanel: React.FC<{
   const delivered = record?.delivered;
   const arrivedUrl = useObjectUrl(delivered?.file, delivered?.type);
   const fee = terms ? nativeUsdc(terms.arbitrationCost) : "the court fee";
+  // never "the court fee court fee" while the fee is unread
+  const courtFee = terms ? `${fee} court fee` : fee;
   const promisedIsOurs = offeredSha === X402.offeredSha256;
   const verdict = check?.verdict;
   const named = check?.source === "offer" ? "merchant's offer" : "agreement";
@@ -166,11 +170,7 @@ export const CheckPanel: React.FC<{
       <header>
         <div>
           <h2 id="check-h">Check the file</h2>
-          <p>
-            {offered.open && !moved
-              ? `${amount} is in escrow on Arc. If you do nothing, the merchant can collect it once the window closes.`
-              : `What the ${named} promised, next to the file the merchant sent.`}
-          </p>
+          {offered.open && !moved && <p>{amount} is in escrow; the merchant can collect it once the window closes.</p>}
         </div>
       </header>
 
@@ -234,20 +234,14 @@ export const CheckPanel: React.FC<{
         <Callout tone="err" title={`The file's SHA-256 does not match the one in the ${named}`} data-testid="verdict">
           <p>
             {offered.open
-              ? "The merchant sent a different file. You can dispute: jurors compare the file you got with the hash in " +
-                `the ${named}.`
-              : `The merchant sent a different file than the ${named} names.`}
+              ? `You can dispute: jurors compare this file with the ${named}'s hash.`
+              : "The merchant sent a different file."}
           </p>
         </Callout>
       )}
       {verdict === "right" && (
         <Callout tone="ok" title={`The file matches the ${named}`} data-testid="verdict">
-          <p>
-            {offered.open
-              ? `Its SHA-256 is the one the ${named} names. ` +
-                "Pay the merchant now, or wait: the merchant can collect it once the window closes."
-              : `Its SHA-256 is the one the ${named} names.`}
-          </p>
+          <p>Its SHA-256 is the one the {named} names.</p>
         </Callout>
       )}
       {verdict === "unknown" && (
@@ -261,16 +255,19 @@ export const CheckPanel: React.FC<{
           {move.kind === "idle" ? (
             <>
               <div className="text">
-                <p data-testid="moves-explainer">
-                  <b>Pay the merchant:</b> one transaction on Arc releases the {amount} to the merchant now. Gas is a fraction of a
-                  cent, paid in USDC.
-                </p>
-                <p style={{ marginTop: 8 }}>
-                  <b>Dispute:</b> your wallet asks twice. First a free signature, so this site pins the agreement and the
-                  file you got for the jurors. Then one transaction that pays the {fee} court fee, plus up to 0.03 USDC of
-                  gas, and sends the case to the court on Arbitrum. The fee is not returned, even if you win. The court then
-                  decides on the whole {amount}.
-                </p>
+                <MoveCosts data-testid="moves-explainer">
+                  <div>
+                    <dt>Pay the merchant</dt>
+                    <dd>one transaction, gas under a cent</dd>
+                  </div>
+                  <div>
+                    <dt>Dispute</dt>
+                    <dd>
+                      a free signature to pin your files for the jurors, then {courtFee} (not returned) plus up to{" "}
+                      {disputeGas()} gas
+                    </dd>
+                  </div>
+                </MoveCosts>
                 {offered.reason && (
                   <p className="why" data-testid="moves-why">
                     {offered.reason}
@@ -313,7 +310,7 @@ export const CheckPanel: React.FC<{
                 )}
                 {!offered.reason && cannotPayFee && (
                   <p className="why" data-testid="moves-why">
-                    A dispute needs {fee} plus about 0.03 USDC of gas, more than this wallet holds now.{" "}
+                    A dispute needs {fee} plus up to {disputeGas()} gas, more than this wallet holds.{" "}
                     <Ext href={X402.faucetUrl}>Get test USDC</Ext>
                   </p>
                 )}
@@ -329,7 +326,7 @@ export const CheckPanel: React.FC<{
           ) : (
             <div className="text" ref={phasesRef} tabIndex={-1} aria-label="What happens now">
               <Phases
-                rows={move.kind === "release" ? releaseRows(move) : disputeRows(move, fee)}
+                rows={move.kind === "release" ? releaseRows(move) : disputeRows(move, courtFee)}
                 data-testid={move.kind === "release" ? "release-phases" : "dispute-phases"}
               />
               {move.error && (
@@ -351,6 +348,32 @@ export const CheckPanel: React.FC<{
     </Section>
   );
 };
+
+/** What each move costs: the move's name, then its cost, one row each. */
+const MoveCosts = styled.dl`
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  > div {
+    display: contents;
+  }
+  dt {
+    font-weight: 600;
+    color: var(--text);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    div + div dt {
+      margin-top: 8px;
+    }
+  }
+`;
 
 const Figures = styled.div`
   display: grid;

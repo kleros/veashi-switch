@@ -2,6 +2,7 @@
 // court rules, and the ruling comes back to Arc where the money moves. Laid out as the design board's two chain panels
 // on wide screens (a U: out along the top, down through the jurors, back along the bottom) and as a vertical list on
 // phones. Either one is in the page at a time (CSS), so a screen reader reads one list in loop order.
+// It assumes one bridge: one line per leg, labelled "over Axelar", with no threshold (see the redesign notes).
 import React from "react";
 import styled, { css } from "styled-components";
 import { Icon } from "../../components/ui";
@@ -28,6 +29,8 @@ export const RouteLoop: React.FC<{
 }> = ({ subs, progress }) => {
   const states = LOOP.map((_, i) => nodeState(i, progress));
   const label = (i: number) => (states[i] === "plain" ? "" : `, ${STATE_TEXT[states[i]]}`);
+  // a node without a figure says its title alone, never "Title: "
+  const name = (i: number) => (subs[i] ? `${LOOP[i].title}: ${subs[i]}` : LOOP[i].title) + label(i);
   return (
     <>
       <Wide data-testid="route-loop">
@@ -39,11 +42,11 @@ export const RouteLoop: React.FC<{
         </div>
         <ol>
           {LOOP.map((n, i) => (
-            <Node key={n.id} $state={states[i]} style={{ gridArea: AREA[i] }} aria-label={`${n.title}: ${subs[i]}${label(i)}`}>
+            <Node key={n.id} $state={states[i]} style={{ gridArea: AREA[i] }} aria-label={name(i)}>
               <Mark state={states[i]} />
               <span>
                 <b>{n.title}</b>
-                <small>{subs[i]}</small>
+                {subs[i] && <small>{subs[i]}</small>}
               </span>
             </Node>
           ))}
@@ -71,11 +74,11 @@ export const RouteLoop: React.FC<{
                 over Axelar
               </li>
             )}
-            <Node $state={states[i]} aria-label={`${n.title}: ${subs[i]}${label(i)}`}>
+            <Node $state={states[i]} aria-label={name(i)}>
               <Mark state={states[i]} />
               <span>
                 <b>{n.title}</b>
-                <small>{subs[i]}</small>
+                {subs[i] && <small>{subs[i]}</small>}
               </span>
               <em>{n.chain === "arc" ? "Arc" : "Arbitrum"}</em>
             </Node>

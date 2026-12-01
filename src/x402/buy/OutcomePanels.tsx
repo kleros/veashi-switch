@@ -13,13 +13,9 @@ import { RouteLoop } from "./RouteLoop";
 export const paymentPath = (hash: Hex) => `/x402/payment/${hash}`;
 
 /**
- * How a case reaches the court, in the words the payment page uses once the message is on Arbitrum: one sentence
- * everywhere, which says who moves it no further than the chain shows.
+ * The figure under each node of the loop, from what is known live; "" where the title says it all. Before a dispute
+ * the fee, court and jurors are in the terms list above the loop; once paid, the loop says what this case got.
  */
-export const CROSSING_NOTE =
-  "The case crosses to Arbitrum over Axelar, then a delivery step on Arbitrum hands it to the court. On this testnet the delivery step can take a while.";
-
-/** The figure under each node of the loop, from what is known live. */
 export function loopSubs(o: {
   amount: string;
   fee: string | null;
@@ -30,15 +26,14 @@ export function loopSubs(o: {
   disputed?: boolean;
 }) {
   const court = o.court !== null ? `Kleros court ${o.court}` : "Kleros Court";
-  const fee = o.fee ?? "the court fee";
   return [
     `${o.amount} held`,
-    o.disputed ? `you paid ${fee}` : `you pay ${fee}`,
-    o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : court,
-    o.jurors !== null ? `${o.jurors} jurors vote` : "jurors vote",
-    "from the court",
-    "at the escrow",
-    "to you or the merchant",
+    o.disputed ? `you paid ${o.fee ?? "the court fee"}` : "",
+    o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : o.disputed ? court : "",
+    o.disputed && o.jurors !== null ? `${o.jurors} jurors` : "",
+    "",
+    "",
+    "you or the merchant",
   ];
 }
 
@@ -70,17 +65,9 @@ export const CourtPanel: React.FC<{
           Follow the case
         </ButtonLink>
       </header>
-      {(step === undefined || step === "sent" || step === "delivered") && (
-        <p className="why" data-testid="relay-note">
-          {CROSSING_NOTE} You can close this page and come back: the payment page follows every step.
-        </p>
-      )}
       {failing && (
-        <Callout tone="warn" title="The court could not open the case">
-          <p>
-            The payment goes back to escrow with a short new window to dispute again. The juror part of the court fee can
-            be refunded to you; the bridge part is not returned. This demo has no button for that refund yet.
-          </p>
+        <Callout tone="warn" title="The court could not open the case" data-testid="case-failed">
+          <p>Juror part of the fee: refundable, no button here yet. Bridge part: not returned.</p>
         </Callout>
       )}
       <RouteLoop
@@ -187,9 +174,7 @@ export const PayoutPanel: React.FC<{
             {payout.title}
           </h2>
           <p className="big">{payout.body}</p>
-          {disputed && fee && (
-            <p>The {fee} dispute fee is not returned, also to a winner; that is a limit of this testnet demo.</p>
-          )}
+          {disputed && fee && <p data-testid="fee-note">The {fee} dispute fee is not returned.</p>}
         </div>
         <ul className="links">
           {d?.caseNumber !== undefined && d.courtUrl && (
