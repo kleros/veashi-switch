@@ -155,7 +155,8 @@ export function guide(params?: DemoParams): Guide {
             list: [
               "A tick beside a bridge: it delivered the message.",
               "A clock and a dashed, moving strand: sent, not arrived yet.",
-              "A faint strand: nothing sent on that leg yet.",
+              "A faint strand: nothing sent on that leg yet, or the case went on without that bridge.",
+              "On a narrow screen: the same circuit as a list, in order.",
             ],
           },
           {
