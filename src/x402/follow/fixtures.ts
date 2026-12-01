@@ -62,7 +62,8 @@ const progress = (step: KlerosX402DisputeProgress["step"], over: Partial<KlerosX
 const courtCase = { caseNumber: 221n, courtUrl: "https://v2-testnet.kleros.builders/#/cases/221/overview" };
 
 /** The transactions of dispute 2 up to a point, in the order they happen. */
-const ALL: Required<Omit<DisputeTxs, "disputeID" | "creationFailed" | "refundClaimed" | "deferred" | "openedAt" | "sentBackAt">> = {
+// (The bridges each carried a leg are drawn from dev/circuitFixtures.ts, so they are left out here.)
+const ALL: Required<Omit<DisputeTxs, "disputeID" | "creationFailed" | "refundClaimed" | "deferred" | "openedAt" | "sentBackAt" | "bridges">> = {
   opened: tx(2, 74_936_698n),
   fee: 2_545_000_000_000_000_000n,
   carried: tx(3, 333_977_564n),

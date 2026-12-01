@@ -7,6 +7,7 @@ import type { Address, Hex } from "viem";
 import type { KlerosX402DisputeStep, KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { formatAmount } from "../../components/format";
 import { X402 } from "../config";
+import type { BridgeFacts } from "./bridges";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Facts
@@ -20,13 +21,13 @@ export interface TxRef {
 /** The transactions of one dispute, each present once read. */
 export interface DisputeTxs {
   disputeID: bigint;
-  /** DisputeOpened on Arc: the buyer's dispute transaction, which also sends the case over Axelar. */
+  /** DisputeOpened on Arc: the buyer's dispute transaction, which also sends the case over the dispute's bridges. */
   opened?: TxRef;
   /** The fee paid with it (juror fees plus bridging), in Arc's native USDC (18 decimals). */
   fee?: bigint;
   /** When the dispute left Arc (its block's time, chain seconds): how long the first crossing has taken. */
   openedAt?: number;
-  /** Axelar stored the case's message on Arbitrum (the adapter's HashStored), enough oracles for the threshold. */
+  /** The bridges stored the case's message on Arbitrum (the adapters' HashStored), enough oracles for the threshold. */
   carried?: TxRef;
   /** The delivery step on Arbitrum (HomeGateway DisputeReceived). */
   delivered?: TxRef;
@@ -38,7 +39,7 @@ export interface DisputeTxs {
   rulingSent?: TxRef;
   /** When the ruling or the failure left Arbitrum (its block's time, chain seconds). */
   sentBackAt?: number;
-  /** Axelar stored the ruling's (or the failure's) message on Arc. */
+  /** The bridges stored the ruling's (or the failure's) message on Arc, enough oracles for the threshold. */
   carriedBack?: TxRef;
   /** The delivery step on Arc (ForeignGateway RulingReceived or CreationFailureReceived). */
   arrived?: TxRef;
@@ -48,6 +49,8 @@ export interface DisputeTxs {
   deferred?: TxRef;
   /** The juror fees of a failed dispute paid back to the buyer (FeeRefundClaimed). */
   refundClaimed?: TxRef;
+  /** The dispute's bridges, each with what it delivered on each leg, once the links read found them. */
+  bridges?: BridgeFacts;
 }
 
 export interface PaymentTxs {
@@ -110,7 +113,6 @@ export const courtCaseUrl = (caseNumber: bigint) => `${X402.courtUrl}/#/cases/${
 
 const arcLink = (tx: TxRef | undefined, label = "Arc explorer"): TxLink[] => (tx ? [{ label, href: arcTxUrl(tx.hash) }] : []);
 const arbLink = (tx: TxRef | undefined, label = "Arbiscan"): TxLink[] => (tx ? [{ label, href: arbTxUrl(tx.hash) }] : []);
-const axelarLink = (tx: TxRef | undefined): TxLink[] => (tx ? [{ label: "Axelarscan", href: axelarUrl(tx.hash) }] : []);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Words
@@ -226,10 +228,9 @@ export function feeFact(read: FollowRead): { text: string; refundTx?: TxRef } | 
 /** True when the payment has had a dispute, now or before. */
 export const wasDisputed = (status: KlerosX402PaymentStatus) => status.dispute !== undefined || status.failedDisputes.length > 0;
 
-/** An open case in the court's own terms: the phase note, the jurors' step on the path, and the answer card. */
+/** An open case in the court's own terms: the phase note and the answer card. */
 export function courtWords(court: CourtRead | undefined): {
   phase: string;
-  node: { title: string; detail: string };
   headline: string;
   lede: string;
 } {
@@ -239,7 +240,6 @@ export function courtWords(court: CourtRead | undefined): {
     case 0:
       return {
         phase: "jurors drawn",
-        node: { title: "Jurors decide", detail: "Evidence period" },
         headline: "In court: jurors are drawn",
         lede: `The jurors read the files${until ? ` until ${until} at the latest` : ""}.`,
       };
@@ -247,28 +247,24 @@ export function courtWords(court: CourtRead | undefined): {
     case 2:
       return {
         phase: "jurors voting",
-        node: { title: "Jurors decide", detail: "Voting now" },
         headline: "In court: the jurors are voting",
         lede: `Voting ends${until ? ` by ${until} at the latest` : " soon"}.`,
       };
     case 3:
       return {
         phase: "appeal window",
-        node: { title: "Jurors voted", detail: `${voted ? capitalize(voted) : "Tied"}${until ? `, appeal until ${until}` : ""}` },
         headline: voted ? `The jurors voted: ${voted}` : "The jurors' vote is tied",
         lede: `Either side can appeal${until ? ` until ${until}` : " on Kleros Court"}.`,
       };
     case 4:
       return {
         phase: "ruling final",
-        node: { title: "Jurors ruled", detail: voted ? capitalize(voted) : "Final" },
         headline: voted ? `The ruling is final: ${voted}` : "The ruling is final",
         lede: "It goes back to Arc once executed on Kleros Court.",
       };
   }
   return {
     phase: "case open",
-    node: { title: "Jurors decide", detail: "Case open" },
     headline: "In court: the case is open",
     lede: "Its Kleros Court page shows where the jurors are.",
   };
@@ -581,197 +577,6 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
       links: [],
     };
   }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The dispute's path across the two chains (the in-court board): eight steps, two crossings over Axelar
-
-export type NodeState = "done" | "current" | "waiting" | "failed" | "skipped";
-
-export interface PathNode {
-  key: "paid" | "opened" | "delivered" | "case" | "jurors" | "sent-back" | "arrives" | "money";
-  chain: "arc" | "arbitrum";
-  state: NodeState;
-  title: string;
-  detail: string;
-  links: TxLink[];
-}
-
-export interface PathHop {
-  key: "out" | "back";
-  state: NodeState;
-  /** "over Axelar". */
-  label: string;
-  detail: string;
-  links: TxLink[];
-}
-
-export interface CasePath {
-  nodes: PathNode[];
-  hops: [PathHop, PathHop];
-  /** Steps done of the eight. */
-  done: number;
-  /** Nothing more will happen on this path. */
-  final: boolean;
-  failure: boolean;
-}
-
-/** The latest dispute's path, or null for a payment never disputed (no court path to draw). */
-export function casePath(read: FollowRead): CasePath | null {
-  const { status } = read;
-  const d = status.dispute;
-  const p = status.payment;
-  if (!d || !p) return null;
-  const dt = latestDisputeTxs(read) ?? { disputeID: d.disputeID };
-  const usdc = amountOf(status);
-  const failure = isFailureStep(d.step);
-  const r = rank(d.step);
-  const at = (step: KlerosX402DisputeStep) => r >= rank(step);
-  const settled = status.stage === "settled";
-  const executed = d.step === "executed" || (settled && !failure);
-
-  // Each node's state, from the reader's step alone; transactions only add links.
-  const state = (done: boolean, current: boolean): NodeState => (done ? "done" : current ? "current" : "waiting");
-
-  const paid: PathNode = {
-    key: "paid",
-    chain: "arc",
-    state: "done",
-    title: "Paid into escrow",
-    detail: `${usdc(p.authorizedAmount)} held`,
-    links: arcLink(read.txs.authorized),
-  };
-  const opened: PathNode = {
-    key: "opened",
-    chain: "arc",
-    state: "done",
-    title: "Dispute opened",
-    detail: dt.fee !== undefined ? `${nativeUsdc(dt.fee)} fee paid` : "The buyer disputed",
-    links: arcLink(dt.opened),
-  };
-  const carried = at("delivered") || !!dt.carried;
-  const out: PathHop = {
-    key: "out",
-    state: state(carried, d.step === "sent"),
-    label: "over Axelar",
-    detail: carried ? "Carried to Arbitrum" : "Carrying the case",
-    links: axelarLink(dt.opened),
-  };
-  const delivered: PathNode = {
-    key: "delivered",
-    chain: "arbitrum",
-    state: state(at("delivered"), d.step === "sent" && carried),
-    title: at("delivered") ? "Delivered on Arbitrum" : "Delivery on Arbitrum",
-    detail: at("delivered") ? "The court's gateway has it" : carried ? "Waiting for the delivery step" : "After Axelar",
-    links: arbLink(dt.delivered),
-  };
-  const caseNode: PathNode = failure
-    ? {
-        key: "case",
-        chain: "arbitrum",
-        state: "failed",
-        title: "Case not opened",
-        detail: "Not opened in time",
-        links: arbLink(dt.creationFailed),
-      }
-    : {
-        key: "case",
-        chain: "arbitrum",
-        state: state(at("case-open"), d.step === "delivered"),
-        title: d.caseNumber !== undefined ? `Court case #${d.caseNumber}` : "Court case",
-        detail: at("case-open") ? "Opened on Kleros Court" : d.step === "delivered" ? "The keeper opens it" : "Opens on Kleros Court",
-        links: [
-          ...(d.caseNumber !== undefined ? [{ label: "Kleros Court", href: courtCaseUrl(d.caseNumber) }] : []),
-          ...arbLink(dt.caseOpened),
-        ],
-      };
-  const jurors: PathNode = failure
-    ? { key: "jurors", chain: "arbitrum", state: "skipped", title: "No vote", detail: "No case, so no jurors", links: [] }
-    : {
-        key: "jurors",
-        chain: "arbitrum",
-        state: state(at("ruled"), d.step === "case-open"),
-        title: at("ruled") ? "Jurors ruled" : d.step === "case-open" ? courtWords(read.court).node.title : "Jurors decide",
-        detail: at("ruled")
-          ? capitalize(rulingWords(d.ruling).short)
-          : d.step === "case-open"
-            ? courtWords(read.court).node.detail
-            : "On Kleros Court",
-        links: [],
-      };
-  const sentBackDone = failure || at("ruled");
-  const sentBack: PathNode = {
-    key: "sent-back",
-    chain: "arbitrum",
-    state: state(sentBackDone, false),
-    title: failure ? "Failure sent back" : "Ruling sent back",
-    detail: sentBackDone ? "Left Arbitrum" : "From the court",
-    links: arbLink(failure ? dt.creationFailed : dt.rulingSent),
-  };
-  const arrivedDone = failure ? r >= rank("failure-received") : at("ruling-received");
-  const carriedBack = arrivedDone || !!dt.carriedBack;
-  const leaving = d.step === "ruled" || d.step === "creation-failed";
-  const back: PathHop = {
-    key: "back",
-    state: state(carriedBack, leaving),
-    label: "over Axelar",
-    detail: carriedBack ? "Carried to Arc" : leaving ? `Carrying the ${failure ? "failure" : "ruling"}` : "Back to Arc",
-    links: axelarLink(failure ? dt.creationFailed : dt.rulingSent),
-  };
-  const arrives: PathNode = {
-    key: "arrives",
-    chain: "arc",
-    state: state(arrivedDone, leaving && carriedBack),
-    title: failure ? "Failure arrives" : "Ruling arrives",
-    detail: arrivedDone ? "At the escrow" : leaving && carriedBack ? "Waiting for the delivery step" : "At the escrow",
-    links: arcLink(dt.arrived),
-  };
-  const toMerchant = p.status === "Captured";
-  const moneyDone = failure ? d.step === "reopened" : executed;
-  // A reopened window that has since closed (or settled) is history: it no longer invites a dispute.
-  const reopenedOver = d.step === "reopened" && status.stage !== "case-not-opened";
-  const legs = settledLegs(p);
-  const money: PathNode = failure
-    ? {
-        key: "money",
-        chain: "arc",
-        state: state(moneyDone, d.step === "failure-received"),
-        title: reopenedOver ? "Window reopened" : moneyDone ? "Window open again" : "Window opens again",
-        detail: reopenedOver
-          ? "It closed again with no new dispute"
-          : moneyDone
-            ? "The buyer can dispute again"
-            : d.step === "failure-received"
-              ? "The keeper applies it"
-              : "For a new dispute",
-        links: arcLink(dt.applied),
-      }
-    : {
-        key: "money",
-        chain: "arc",
-        state: state(moneyDone, d.step === "ruling-received" || d.step === "settlement-deferred"),
-        title: moneyDone ? (toMerchant ? "Paid to the merchant" : "Refunded to the buyer") : "Money moves",
-        detail: moneyDone
-          ? legs.merchant > 0n && legs.buyer > 0n
-            ? `${usdc(legs.merchant)} paid, ${usdc(legs.buyer)} back`
-            : toMerchant
-              ? `${usdc(legs.merchant)} paid`
-              : `${usdc(legs.buyer)} back`
-          : d.step === "settlement-deferred"
-            ? "Payout pending"
-            : d.step === "ruling-received"
-              ? "The keeper applies it"
-              : "To the buyer or the merchant",
-        links: arcLink(dt.applied),
-      };
-  const nodes = [paid, opened, delivered, caseNode, jurors, sentBack, arrives, money];
-  return {
-    nodes,
-    hops: [out, back],
-    done: nodes.filter((n) => n.state === "done").length,
-    final: failure ? d.step === "reopened" : executed,
-    failure,
-  };
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

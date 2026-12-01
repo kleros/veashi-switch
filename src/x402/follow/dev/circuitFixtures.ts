@@ -2,9 +2,9 @@
 // (../fixtures.ts) with the bridges the links read would attach. For the model tests and the development preview
 // (CircuitPreview.tsx); never in a build.
 import type { Hex } from "viem";
-import type { BridgeFacts, DisputeTxsWithBridges } from "../bridges";
+import type { BridgeFacts } from "../bridges";
 import { FIXTURES } from "../fixtures";
-import type { FollowRead, TxRef } from "../model";
+import type { DisputeTxs, FollowRead, TxRef } from "../model";
 
 const tx = (n: number): TxRef => ({ hash: `0x${n.toString(16).padStart(64, "0")}` as Hex, block: BigInt(n) });
 
@@ -20,7 +20,7 @@ const stored = (ids: number[], base: number): Record<number, TxRef> => Object.fr
 function withBridges(read: FollowRead, bridges: BridgeFacts): FollowRead {
   return {
     ...read,
-    txs: { ...read.txs, disputes: read.txs.disputes.map((d): DisputeTxsWithBridges => ({ ...d, bridges })) },
+    txs: { ...read.txs, disputes: read.txs.disputes.map((d): DisputeTxs => ({ ...d, bridges })) },
   };
 }
 

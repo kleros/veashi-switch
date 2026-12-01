@@ -16,6 +16,10 @@ import { X402BuyPage } from "./x402/pages/X402BuyPage";
 import { X402HomePage } from "./x402/pages/X402HomePage";
 import { X402PaymentPage } from "./x402/pages/X402PaymentPage";
 
+// Development only: the payment circuit with one to four bridges, from fixtures. The ternary leaves the import, and so
+// the preview and its fixtures, out of a build, where import.meta.env.DEV is false.
+const CircuitPreview = import.meta.env.DEV ? React.lazy(() => import("./x402/follow/dev/CircuitPreview")) : null;
+
 /** A new page starts at the top (a hash link keeps its own target). */
 const ScrollTop: React.FC = () => {
   const { pathname, hash } = useLocation();
@@ -89,6 +93,18 @@ export const App: React.FC<{ boot: Boot }> = ({ boot }) => {
                       <Route path="/x402" element={<X402HomePage />} />
                       <Route path="/x402/buy" element={<X402BuyPage />} />
                       <Route path="/x402/payment/:paymentHash" element={<X402PaymentPage />} />
+                      {CircuitPreview && (
+                        <Route
+                          path="/x402/dev/circuit"
+                          element={
+                            <Shell>
+                              <React.Suspense fallback={null}>
+                                <CircuitPreview />
+                              </React.Suspense>
+                            </Shell>
+                          }
+                        />
+                      )}
                       <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </WalletProvider>

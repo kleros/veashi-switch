@@ -6,7 +6,7 @@ import { CaseCircuit } from "../CaseCircuit";
 import { CIRCUIT_FIXTURES } from "./circuitFixtures";
 
 // Development only: the case circuit with one to four bridges, before a route with more than one exists. Loaded behind
-// import.meta.env.DEV (PathPanel's `?circuits`, or the /x402/dev/circuit route), so a build never includes it.
+// import.meta.env.DEV (the /x402/dev/circuit route in App.tsx), so a build never includes it.
 
 const Stack = styled.div`
   display: grid;

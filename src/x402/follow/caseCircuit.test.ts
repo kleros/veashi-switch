@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { circuitConnectors } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, messageLink, storedBy, type BridgeFacts, type DisputeTxsWithBridges } from "./bridges";
+import { bridgeKind, bridgeName, messageLink, storedBy, type BridgeFacts } from "./bridges";
 import { caseCircuit, type CaseCircuitView } from "./caseCircuit";
 import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
 import { FIXTURES } from "./fixtures";
-import type { FollowRead } from "./model";
+import type { DisputeTxs, FollowRead } from "./model";
 
 const TX = `0x${"ab".repeat(32)}` as const;
 
@@ -17,7 +17,7 @@ const fixture = (name: keyof typeof CIRCUIT_FIXTURES) => view(CIRCUIT_FIXTURES[n
 const words = (v: CaseCircuitView, leg: "dispute" | "ruling") => Object.fromEntries(v[leg].strands.map((s) => [s.name, s.word]));
 
 function withBridges(read: FollowRead, bridges: BridgeFacts): FollowRead {
-  return { ...read, txs: { ...read.txs, disputes: read.txs.disputes.map((d): DisputeTxsWithBridges => ({ ...d, bridges })) } };
+  return { ...read, txs: { ...read.txs, disputes: read.txs.disputes.map((d): DisputeTxs => ({ ...d, bridges })) } };
 }
 
 describe("bridge names", () => {
@@ -203,6 +203,32 @@ describe("the case circuit", () => {
     expect(view(FIXTURES["case-execution"]).model.titles.court).toBe("Ruling final");
     expect(view(FIXTURES.ruled).model).toMatchObject({ titles: { court: "Jurors ruled", homeIn: "Court case #221" }, nodes: { court: "done" } });
     expect(view(FIXTURES.ruled).nodes.homeIn?.link?.href).toContain("/#/cases/221/overview");
+  });
+
+  it("is final only once applied", () => {
+    const finals = (Object.keys(FIXTURES) as (keyof typeof FIXTURES)[]).filter((n) => caseCircuit(FIXTURES[n])?.final);
+    expect(finals.sort()).toEqual(["reopened", "reopened-closed", "ruled-for-buyer", "ruled-for-merchant", "ruled-refused"]);
+  });
+
+  it("uses no em dash anywhere a visitor reads", () => {
+    for (const f of [...Object.values(FIXTURES), ...Object.values(CIRCUIT_FIXTURES).map((c) => c.read)]) {
+      const v = caseCircuit(f);
+      if (!v) continue;
+      const text = [
+        v.headline,
+        v.escrow.label,
+        v.label,
+        v.desc,
+        ...v.lanes,
+        ...Object.values(v.model.titles),
+        ...Object.values(v.model.sub),
+        v.model.dispute.caption,
+        v.model.ruling.caption,
+        ...Object.values(v.nodes).flatMap((n) => [n?.note ?? "", n?.link?.label ?? ""]),
+        ...Object.values(v.strands).flatMap((leg) => Object.values(leg).map((s) => s.title)),
+      ].join(" ");
+      expect(text).not.toMatch(/—/);
+    }
   });
 
   it("keeps every label short enough for its box", () => {

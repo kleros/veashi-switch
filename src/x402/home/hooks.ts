@@ -7,7 +7,7 @@ import { arcClient } from "../clients";
 import { X402 } from "../config";
 import { foreignGatewayCostAbi, operatorParamsAbi } from "./abi";
 import { arcFeedDeps, feedConfig } from "./arcFeed";
-import { readErrorText, walletErrorText } from "./errorText";
+import { NO_WALLET_TEXT, readErrorText, walletErrorText } from "./errorText";
 import { courtSettings, rowState, type FeedRow, type RowRead, type RowState } from "./feedModel";
 import { loadFeed, loadOlder, refreshFeed, rowsOf, type FeedConfig, type FeedData, type FeedDeps } from "./feedSource";
 
@@ -247,7 +247,7 @@ export function useArcWallet(): ArcWallet {
     error,
     connect: () => {
       setError(null);
-      if (!injected) return setError("No browser wallet found. Install one, such as MetaMask, to buy a test picture.");
+      if (!injected) return setError(NO_WALLET_TEXT);
       connectAsync({ connector: injected, ...(arcKnown && { chainId: X402.arcChainId }) }).catch((e) => setError(walletErrorText(e)));
     },
     switchToArc: () => {
@@ -266,9 +266,6 @@ export function useAfter(ms: number): boolean {
   }, [ms]);
   return after;
 }
-
-/** The line a panel shows while a first read takes long: the public RPC is shared and rate-limits. */
-export const BUSY_TEXT = "Arc's public test network is slow or busy right now; still reading.";
 
 /** The current time in seconds, updated every `ms`, for "12 min ago" and "42 min left". */
 export function useNow(ms = POLL_MS): number {

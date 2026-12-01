@@ -2,7 +2,7 @@
 // message can be looked up. Pure.
 import { isAddressEqual, type Address, type Hex } from "viem";
 import { oracleDisplayName } from "../../data/chain";
-import { arbTxUrl, arcTxUrl, axelarUrl, type DisputeTxs, type TxRef } from "./model";
+import { arbTxUrl, arcTxUrl, axelarUrl, type TxRef } from "./model";
 
 /** What the links read found about one dispute's bridges: its oracles and, on each leg, which one delivered. */
 export interface BridgeFacts {
@@ -18,11 +18,6 @@ export interface BridgeFacts {
   /** By oracle ID: its adapter stored the ruling's (or the failure's) message on Arc. */
   back: Record<number, TxRef>;
 }
-
-/** A dispute's transactions as the links read returns them: with its bridges once they were read. */
-export type DisputeTxsWithBridges = DisputeTxs & { bridges?: BridgeFacts };
-
-export const bridgesOf = (dt: DisputeTxs | undefined): BridgeFacts | undefined => (dt as DisputeTxsWithBridges | undefined)?.bridges;
 
 /**
  * By oracle ID, the first report of a message from that oracle's adapter: `adapters[i]` is the adapter of `oracleIds[i]`

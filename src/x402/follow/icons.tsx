@@ -28,13 +28,6 @@ export const Mark = {
       <path d="M9.5 4.5L13 8l-3.5 3.5" />
     </svg>
   ),
-  /** The step happening now: a ring around a dot. */
-  now: (p: React.SVGAttributes<SVGElement>) => (
-    <svg viewBox="0 0 16 16" aria-hidden="true" {...p}>
-      <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.75" />
-      <circle cx="8" cy="8" r="2.6" fill="currentColor" />
-    </svg>
-  ),
   /** A step that will not happen. */
   skip: (p: React.SVGAttributes<SVGElement>) => (
     <svg {...svg} {...p}>

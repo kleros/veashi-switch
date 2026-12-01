@@ -7,7 +7,7 @@
 import type { KlerosX402DisputeStep } from "kleros-x402-sdk";
 import type { CircuitModel, LegModel, NodeKey, NodeState, StrandState } from "../../components/circuitModel";
 import type { LegName } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, bridgesOf, messageLink, type BridgeFacts, type BridgeKind } from "./bridges";
+import { bridgeKind, bridgeName, messageLink, type BridgeFacts, type BridgeKind } from "./bridges";
 import {
   amountOf,
   arbTxUrl,
@@ -178,7 +178,7 @@ export function caseCircuit(read: FollowRead): CaseCircuitView | null {
   const p = status.payment;
   if (!d || !p) return null;
   const dt = latestDisputeTxs(read) ?? { disputeID: d.disputeID };
-  const facts = bridgesOf(dt);
+  const facts = dt.bridges;
   const known = facts && facts.oracles.length > 0 ? facts : undefined;
   const failure = isFailureStep(d.step);
   const r = SUCCESS.indexOf(d.step);

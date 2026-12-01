@@ -23,7 +23,7 @@ import {
   topicsOf,
 } from "./abi";
 import { blockAtOrBefore, chunks, type BlockInfo, type BlockSource } from "./blocks";
-import { storedBy, type DisputeTxsWithBridges } from "./bridges";
+import { storedBy } from "./bridges";
 import { noTxs, type CourtRead, type DisputeTxs, type PaymentTxs, type TxRef } from "./model";
 
 /** rpc.testnet.arc.io answers eth_getLogs over fewer than 10,000 blocks. */
@@ -377,7 +377,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
       if (o.oracleIds.length > 0) {
         const oracles: { id: number; provider: string }[] = [];
         for (let i = 0; i < o.oracleIds.length; i++) oracles.push({ id: o.oracleIds[i], provider: await providerOf(o.reporters[i]) });
-        (d as DisputeTxsWithBridges).bridges = {
+        d.bridges = {
           threshold: o.threshold,
           oracles,
           out: storedBy(reports, o.homeAdapters, o.oracleIds),
@@ -387,7 +387,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
     }
   }
 
-  // ...and the time the ruling or the failure left Arbitrum, while Axelar carries it back.
+  // ...and the time the ruling or the failure left Arbitrum, while the bridges carry it back.
   const back = latest && (status.dispute?.step === "ruled" || status.dispute?.step === "creation-failed");
   const sentBack = latest && (latest.rulingSent ?? latest.creationFailed);
   if (back && sentBack) latest.sentBackAt = await blockTime("home", sentBack.block);
@@ -416,7 +416,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
         .filter((l) => l.eventName === "HashStored" && l.args.id === back)
         .map((l) => ({ address: l.address, ref: ref(l) }));
       d.carriedBack = thresholdReport(reports, o.arcAdapters, o.threshold);
-      const bridges = (d as DisputeTxsWithBridges).bridges;
+      const bridges = d.bridges;
       if (bridges) bridges.back = storedBy(reports, o.arcAdapters, o.oracleIds);
     }
   }

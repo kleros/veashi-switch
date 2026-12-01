@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURES, MERCHANT, PAYER, type FixtureName } from "./fixtures";
 import {
-  axelarUrl,
-  casePath,
   feeFact,
   chainNow,
   formatLeft,
@@ -12,20 +10,10 @@ import {
   pollMs,
   rulingWords,
   viewerOf,
-  type NodeState,
   type PhaseState,
 } from "./model";
 
 const ALL = Object.keys(FIXTURES) as FixtureName[];
-
-/** The eight steps' states in path order, and the two crossings': one letter each, d c w f s. */
-function pathStates(name: FixtureName): string {
-  const path = casePath(FIXTURES[name])!;
-  const letter = (s: NodeState) => s[0];
-  const [paid, opened, delivered, kase, jurors, sentBack, arrives, money] = path.nodes.map((n) => letter(n.state));
-  const [out, back] = path.hops.map((h) => letter(h.state));
-  return `${paid}${opened} ${out} ${delivered}${kase}${jurors}${sentBack} ${back} ${arrives}${money}`;
-}
 
 const phaseStates = (name: FixtureName) =>
   phasesOf(FIXTURES[name].status, FIXTURES[name].court)
@@ -73,94 +61,6 @@ describe("phasesOf: Buy, Check, Court, Payout", () => {
       const court = phasesOf(FIXTURES[name].status).phases[2];
       expect(court.state satisfies PhaseState, name).toBe("skipped");
     }
-  });
-});
-
-describe("casePath: the dispute's eight steps and two crossings", () => {
-  it("is null for a payment never disputed, and for one not found", () => {
-    for (const name of ["not-found", "window-open", "window-closed", "released", "captured", "merchant-refunded"] as const) {
-      expect(casePath(FIXTURES[name]), name).toBeNull();
-    }
-  });
-
-  it.each<[FixtureName, string]>([
-    // paid opened | out | delivered case jurors sent-back | back | arrives money
-    ["sent", "dd c wwww w ww"],
-    ["sent-carried", "dd d cwww w ww"],
-    ["delivered", "dd d dcww w ww"],
-    ["case-open", "dd d ddcw w ww"],
-    ["case-appeal", "dd d ddcw w ww"],
-    ["ruled", "dd d dddd c ww"],
-    ["ruled-carried", "dd d dddd d cw"],
-    ["ruling-received", "dd d dddd d dc"],
-    ["settlement-deferred", "dd d dddd d dc"],
-    ["ruled-for-buyer", "dd d dddd d dd"],
-    ["ruled-for-merchant", "dd d dddd d dd"],
-    ["creation-failed", "dd d dfsd c ww"],
-    ["creation-failed-carried", "dd d dfsd d cw"],
-    ["failure-received", "dd d dfsd d dc"],
-    ["reopened", "dd d dfsd d dd"],
-    ["reopened-closed", "dd d dfsd d dd"],
-  ])("%s", (name, states) => {
-    expect(pathStates(name)).toBe(states);
-  });
-
-  it("names the court case and links it once open", () => {
-    const path = casePath(FIXTURES["case-open"])!;
-    const kase = path.nodes.find((n) => n.key === "case")!;
-    expect(kase.title).toBe("Court case #221");
-    expect(kase.links.map((l) => l.href)).toContain("https://v2-testnet.kleros.builders/#/cases/221/overview");
-  });
-
-  it("links each crossing on Axelarscan by the transaction that sent it", () => {
-    const read = FIXTURES["ruled-for-buyer"];
-    const path = casePath(read)!;
-    const d = read.txs.disputes[0];
-    expect(path.hops[0].links).toEqual([{ label: "Axelarscan", href: axelarUrl(d.opened!.hash) }]);
-    expect(path.hops[1].links).toEqual([{ label: "Axelarscan", href: axelarUrl(d.rulingSent!.hash) }]);
-    const failed = FIXTURES["creation-failed"];
-    expect(casePath(failed)!.hops[1].links[0].href).toBe(axelarUrl(failed.txs.disputes[0].creationFailed!.hash));
-  });
-
-  it("says the step waits on the delivery once Axelar carried the message", () => {
-    expect(casePath(FIXTURES["sent-carried"])!.nodes[2].detail).toBe("Waiting for the delivery step");
-    expect(casePath(FIXTURES["ruled-carried"])!.nodes[6].detail).toBe("Waiting for the delivery step");
-    expect(casePath(FIXTURES.sent)!.nodes[2].detail).toBe("After Axelar");
-  });
-
-  it("shows who got the money once the ruling is applied", () => {
-    expect(casePath(FIXTURES["ruled-for-buyer"])!.nodes[7].title).toBe("Refunded to the buyer");
-    expect(casePath(FIXTURES["ruled-for-merchant"])!.nodes[7].title).toBe("Paid to the merchant");
-    expect(casePath(FIXTURES["ruled-refused"])!.nodes[7].title).toBe("Paid to the merchant");
-    expect(casePath(FIXTURES.reopened)!.nodes[7].title).toBe("Window open again");
-    // once that window closed again, it is history, not an invitation
-    expect(casePath(FIXTURES["reopened-closed"])!.nodes[7]).toMatchObject({ title: "Window reopened", detail: "It closed again with no new dispute" });
-  });
-
-  it("titles the dispute without its Arc number, beside the court case's", () => {
-    expect(casePath(FIXTURES["case-open"])!.nodes[1].title).toBe("Dispute opened");
-  });
-
-  it("says where the jurors are, by the court's period", () => {
-    const jurors = (name: FixtureName) => casePath(FIXTURES[name])!.nodes[4];
-    expect(jurors("case-open")).toMatchObject({ title: "Jurors decide", detail: "Case open" });
-    expect(jurors("case-evidence").detail).toBe("Evidence period");
-    expect(jurors("case-voting").detail).toBe("Voting now");
-    expect(jurors("case-appeal").title).toBe("Jurors voted");
-    expect(jurors("case-appeal").detail).toMatch(/^Refund the buyer, appeal until \d\d:\d\d$/);
-    expect(jurors("case-execution")).toMatchObject({ title: "Jurors ruled", detail: "Refund the buyer" });
-  });
-
-  it("is final only once applied", () => {
-    const finals = ALL.filter((n) => casePath(FIXTURES[n])?.final);
-    expect(finals.sort()).toEqual(["reopened", "reopened-closed", "ruled-for-buyer", "ruled-for-merchant", "ruled-refused"]);
-  });
-
-  it("keeps every step without a transaction unlinked, not broken", () => {
-    const path = casePath({ ...FIXTURES["case-open"], txs: { refunds: [], disputes: [] } })!;
-    expect(path.nodes.find((n) => n.key === "opened")!.links).toEqual([]);
-    expect(path.nodes.find((n) => n.key === "case")!.links.map((l) => l.label)).toEqual(["Kleros Court"]);
-    expect(path.hops[0].links).toEqual([]);
   });
 });
 
@@ -314,8 +214,6 @@ describe("nowView: the answer first", () => {
         const v = nowView(FIXTURES[name], viewer);
         expect(`${v.headline} ${v.lede} ${v.note ?? ""}`, name).not.toMatch(/—/);
       }
-      const path = casePath(FIXTURES[name]);
-      for (const n of path?.nodes ?? []) expect(`${n.title} ${n.detail}`).not.toMatch(/—/);
     }
   });
 });
