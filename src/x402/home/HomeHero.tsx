@@ -8,7 +8,7 @@ import { disputePrice, price } from "./prices";
 
 /**
  * The answer first: what the demo is in one line, the one action, and the facts a visitor decides on (price, time to
- * dispute, dispute fee, who decides), live from Arc. How it all works is the top bar's "How it works".
+ * dispute, dispute fee, who decides), live from Arc except "Kleros jurors", which stays fixed. How it all works is the top bar's "How it works".
  */
 export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> = ({ params, paramsError }) => {
   const fee = disputePrice(params);
@@ -19,7 +19,7 @@ export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> 
     { label: "Price", value: `${price()} USDC` },
     { label: "Time to dispute", value: live(params && formatDuration(params.windowSeconds)) },
     { label: "Dispute fee", value: live(fee && `${fee} USDC`), note: "Not returned, even if you win" },
-    { label: "Decided by", value: params?.jurors ? `${params.jurors} jurors on Arbitrum` : "Jurors on Arbitrum" },
+    { label: "Decided by", value: "Kleros jurors" },
   ];
   return (
     <Hero as="section" aria-labelledby="x402-hero" data-testid="x402-hero">

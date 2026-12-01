@@ -142,7 +142,8 @@ describe("home hero", () => {
     const html = render(<HomeHero params={params} />);
     const t = text(html);
     expect(t).toContain("Pay with x402. If the file is wrong, Kleros Court decides.");
-    for (const fact of ["0.01 USDC", "1 hour", "2.545 USDC", "Not returned, even if you win", "3 jurors on Arbitrum"]) expect(t).toContain(fact);
+    for (const fact of ["0.01 USDC", "1 hour", "2.545 USDC", "Not returned, even if you win", "Kleros jurors"]) expect(t).toContain(fact);
+    expect(t).not.toContain("jurors on Arbitrum");
     expect(html).not.toContain('id="how-it-works"'); // the top bar's "How it works" opens a dialog now
     expect(words(html)).toBeLessThanOrEqual(60); // about 160 before the cut
   });
