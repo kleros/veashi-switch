@@ -169,9 +169,10 @@ export function guide(params?: DemoParams): Guide {
           {
             title: "Why a crossing waits",
             text:
-              "Once the bridges deliver, a delivery step hands the message on: on Arbitrum to the court, on Arc to the " +
-              "escrow. On this testnet that step can take a while. The ruling's trip back also waits until Arbitrum's " +
-              "blocks are final, so it takes much longer than the trip out.",
+              "Some bridges carry a message only once the sending chain's blocks are final: CCTP v2 takes about 20 " +
+              "minutes each way. CCTP v2 has no relayer on this testnet, so someone fetches Circle's signature and " +
+              "delivers it. Once the bridges deliver, a delivery step hands the message on: on Arbitrum to the court, " +
+              "on Arc to the escrow. On this testnet these steps can take a while.",
           },
           {
             title: "Who moves each step",

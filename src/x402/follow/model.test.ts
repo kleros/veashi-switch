@@ -10,6 +10,7 @@ import {
   pollMs,
   rulingWords,
   viewerOf,
+  type FollowRead,
   type PhaseState,
 } from "./model";
 
@@ -107,6 +108,15 @@ describe("nowView: the answer first", () => {
     expect(nowView(FIXTURES["ruled-carried"], "visitor").lede).toBe("It reached Arc; waiting for the delivery step.");
     expect(nowView(FIXTURES["creation-failed-carried"], "visitor").lede).toBe("Waiting for the delivery step on Arc, then the window reopens.");
     expect(nowView(FIXTURES.sent, "visitor").lede).not.toContain("delivery step");
+    expect(nowView(FIXTURES.sent, "visitor").lede).toMatch(/; this usually takes a few minutes\.$/);
+    const overCctp: FollowRead = {
+      ...FIXTURES.sent,
+      txs: {
+        ...FIXTURES.sent.txs,
+        disputes: FIXTURES.sent.txs.disputes.map((d) => ({ ...d, bridges: { threshold: 1, oracles: [{ id: 1, provider: "cctp" }], out: {}, back: {} } })),
+      },
+    };
+    expect(nowView(overCctp, "visitor").lede).toMatch(/; this usually takes about 20 minutes\.$/);
     expect(nowView(FIXTURES.ruled, "visitor").lede).not.toContain("delivery step");
   });
 

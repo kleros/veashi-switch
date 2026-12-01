@@ -55,6 +55,8 @@ describe("x402 How it works", () => {
     expect(t).toContain("The bridge part is not returned.");
     expect(t).toMatch(/A route can use one bridge or several/);
     expect(t).toMatch(/k of n must agree/);
+    expect(t).toContain("CCTP v2 takes about 20 minutes each way");
+    expect(t).not.toMatch(/much longer than the trip out/);
     expect(t).toMatch(/how many must deliver, for example 2 of 3/);
     for (const site of ["Axelarscan", "LayerZero Scan", "the CCIP explorer", "CCTP v2 has no public explorer"]) expect(t).toContain(site);
     expect(t).toContain("There the buyer is called the payer.");

@@ -46,6 +46,17 @@ export function bridgeKind(provider: string): BridgeKind {
   return "other";
 }
 
+/**
+ * How long a crossing usually takes, for the status card. CCTP v2 waits until the sending chain's blocks are final (15
+ * to 22 minutes each way on these testnets), so a dispute whose threshold cannot be met without its CCTP bridges takes
+ * about 20 minutes; any other dispute, or one whose bridges are not read yet, a few minutes.
+ */
+export function usualCrossing(facts: BridgeFacts | undefined): string {
+  if (!facts) return "a few minutes";
+  const others = facts.oracles.filter((o) => bridgeKind(o.provider) !== "cctp").length;
+  return others >= facts.threshold ? "a few minutes" : "about 20 minutes";
+}
+
 const KIND_NAME: Record<Exclude<BridgeKind, "other">, string> = {
   axelar: "Axelar",
   layerzero: "LayerZero",

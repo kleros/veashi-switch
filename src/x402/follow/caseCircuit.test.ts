@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { circuitConnectors } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, messageLink, storedBy, type BridgeFacts } from "./bridges";
+import { bridgeKind, bridgeName, messageLink, storedBy, usualCrossing, type BridgeFacts } from "./bridges";
 import { caseCircuit, SLOW_CROSSING_S, slowCrossing, type CaseCircuitView } from "./caseCircuit";
 import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
 import { FIXTURES, NOW, type FixtureName } from "./fixtures";
@@ -44,6 +44,23 @@ describe("bridge names", () => {
     expect(messageLink(bridgeKind("cctp"), TX, "arc").href).toBe(`https://explorer.testnet.arc.io/tx/${TX}`);
     expect(messageLink(bridgeKind("cctp"), TX, "arbitrum").href).toBe(`https://sepolia.arbiscan.io/tx/${TX}`);
     expect(messageLink(bridgeKind(""), TX, "arbitrum").href).toBe(`https://sepolia.arbiscan.io/tx/${TX}`);
+  });
+});
+
+describe("how long a crossing usually takes", () => {
+  const facts = (threshold: number, ...providers: string[]): BridgeFacts => ({
+    threshold,
+    oracles: providers.map((provider, id) => ({ id, provider })),
+    out: {},
+    back: {},
+  });
+
+  it("says about 20 minutes only when the threshold needs a CCTP bridge", () => {
+    expect(usualCrossing(facts(1, "cctp"))).toBe("about 20 minutes");
+    expect(usualCrossing(facts(2, "axelar", "cctp"))).toBe("about 20 minutes");
+    expect(usualCrossing(facts(1, "axelar", "cctp"))).toBe("a few minutes");
+    expect(usualCrossing(facts(1, "axelar"))).toBe("a few minutes");
+    expect(usualCrossing(undefined)).toBe("a few minutes");
   });
 });
 

@@ -359,8 +359,8 @@ export function caseCircuit(read: FollowRead): CaseCircuitView | null {
 export const SLOW_CROSSING_S = 2 * 3600;
 
 /**
- * The status card's one line and links while a crossing takes longer than usual (case 221's ruling waited hours at
- * Axelar): how long it has been on its way, and each waiting bridge's message. Undefined while nothing is slow.
+ * The status card's one line and links while a crossing takes longer than usual (case 221's ruling waited hours on its
+ * bridge): how long it has been on its way, and each waiting bridge's message. Undefined while nothing is slow.
  */
 export function slowCrossing(read: FollowRead, view: CaseCircuitView | null): { lede: string; links: TxLink[] } | undefined {
   const d = read.status.dispute;

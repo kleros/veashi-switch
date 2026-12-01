@@ -320,7 +320,7 @@ async function readTxs(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatu
   const opened = txs.disputes.filter((d): d is DisputeTxs & { opened: TxRef } => d.opened !== undefined);
   if (opened.length === 0) return txs;
 
-  // How long the crossing under way has taken: the time the latest dispute left Arc, while Axelar carries it out.
+  // How long the crossing under way has taken: the time the latest dispute left Arc, while its bridges carry it out.
   const latest = opened.find((d) => d.disputeID === status.dispute?.disputeID);
   if (latest && status.dispute?.step === "sent") latest.openedAt = await blockTime("arc", latest.opened.block);
 

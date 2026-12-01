@@ -7,7 +7,7 @@ import type { Address, Hex } from "viem";
 import type { KlerosX402DisputeStep, KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { formatAmount } from "../../components/format";
 import { X402 } from "../config";
-import type { BridgeFacts } from "./bridges";
+import { usualCrossing, type BridgeFacts } from "./bridges";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Facts
@@ -463,7 +463,7 @@ export function nowView(read: FollowRead, viewer: Viewer): NowView {
         headline: "The case is on its way to the court",
         lede: dt?.carried
           ? "It reached Arbitrum; waiting for the delivery step."
-          : `${left ? `It left Arc ${left} ago` : "Crossing to Arbitrum"}; this usually takes a few minutes.`,
+          : `${left ? `It left Arc ${left} ago` : "Crossing to Arbitrum"}; this usually takes ${usualCrossing(dt?.bridges)}.`,
         links: arcLink(dt?.opened, "Dispute on the Arc explorer"),
       };
     }

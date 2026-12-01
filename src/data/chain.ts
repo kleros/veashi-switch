@@ -130,6 +130,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   lz: "LayerZero",
   debridge: "deBridge",
   axelar: "Axelar",
+  cctp: "CCTP",
 };
 export const oracleDisplayName = (raw: string) => PROVIDER_NAMES[raw.toLowerCase()] ?? raw;
 
