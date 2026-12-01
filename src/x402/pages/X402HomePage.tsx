@@ -2,15 +2,15 @@ import React, { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import styled from "styled-components";
 import { Shell } from "../../components/ui";
-import { HowItWorks } from "../home/HowItWorks";
+import { HomeHero } from "../home/HomeHero";
 import { LiveFeed } from "../home/LiveFeed";
 import { YourPayments } from "../home/YourPayments";
 import { useArcBalance, useArcWallet, useDemoParams, useFeed, useNow } from "../home/hooks";
 
 /**
- * The x402 demo's home (Home 2): how it works, the visitor's payments and the live feed of every payment on our
- * operator, all read from Arc and Arbitrum Sepolia. Without a wallet, or before a first payment, the left column is
- * the start card; the feed is filled either way.
+ * The x402 demo's home (Home 2): the hero with the facts to decide on, the visitor's payments and the live feed of every
+ * payment on our operator, all read from Arc and Arbitrum Sepolia. Without a wallet, or before a first payment, the
+ * left column is the start card; the feed is filled either way.
  */
 export const X402HomePage: React.FC = () => {
   const feed = useFeed();
@@ -20,7 +20,16 @@ export const X402HomePage: React.FC = () => {
   const now = useNow();
   const loc = useLocation();
 
-  // "How it works" in the top bar links here with #how-it-works: bring the steps into view, below the sticky bar.
+  // The hero's facts (time to dispute, dispute fee, jurors) come from this read: when Arc's busy RPC refused it, read
+  // again every 20 s rather than leave "Not read" up until the next window focus.
+  const { isError: paramsFailed, refetch: refetchParams } = params;
+  useEffect(() => {
+    if (!paramsFailed) return;
+    const t = setInterval(() => void refetchParams(), 20_000);
+    return () => clearInterval(t);
+  }, [paramsFailed, refetchParams]);
+
+  // "How it works" in the top bar links here with #how-it-works: bring the hero into view, below the sticky bar.
   useEffect(() => {
     if (loc.hash !== "#how-it-works") return;
     const el = document.getElementById("how-it-works");
@@ -31,7 +40,7 @@ export const X402HomePage: React.FC = () => {
 
   return (
     <Page>
-      <HowItWorks params={params.data} />
+      <HomeHero params={params.data} paramsError={params.isError} />
       <Columns>
         <YourPayments
           feed={feed}

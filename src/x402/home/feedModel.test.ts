@@ -144,10 +144,10 @@ describe("state labels", () => {
   it("window open until its end, then closed and not yet paid to the merchant", () => {
     const open = rowState(row(), read(pay("Authorized", 2_000), 1_999));
     expect(open).toMatchObject({ key: "window-open", tone: "open", windowEnd: 2_000, attention: true, final: false });
-    expect(open.feed).toBe("Paid into escrow. The buyer can still dispute");
+    expect(open.feed).toBe("In escrow. The buyer can still dispute");
     const closed = rowState(row(), read(pay("Authorized", 2_000), 2_000));
     expect(closed).toMatchObject({ key: "window-closed", pill: "Window closed", final: false, attention: false });
-    expect(closed.feed).toBe("Window closed. The merchant can collect the payment");
+    expect(closed.feed).toBe("Window closed. The merchant can collect it");
     // Read while open, judged later against a newer head: closed without reading the payment again.
     expect(rowState(row(), read(pay("Authorized", 2_000), 1_999), 2_001).key).toBe("window-closed");
   });
@@ -173,8 +173,9 @@ describe("state labels", () => {
     expect(at("sent").feed).toBe("Disputed. The case is on its way to the court");
     expect(at("delivered").feed).toBe("Disputed. The case waits to open on Arbitrum");
     expect(at("case-open", 221n)).toMatchObject({ pill: "In court · case 221", feed: "In court: case 221", caseNumber: 221n });
-    expect(at("case-open", 221n).mine).toBe("Your dispute is court case 221. Jurors decide it on Arbitrum.");
-    expect(at("ruled", 221n).feed).toBe("The court ruled on case 221. The ruling is on its way back");
+    expect(at("case-open", 221n).mine).toBe("Jurors decide it on Arbitrum.");
+    expect(at("ruled", 221n).mine).toBe("The ruling of case 221 is on its way back to Arc.");
+    expect(at("ruled", 221n).feed).toBe("Ruled on case 221. The ruling is on its way back");
     for (const step of ["ruling-received", "settlement-deferred", "executed"] as const)
       expect(at(step, 221n, "Resolved")).toMatchObject({ key: "in-court", pill: "Ruling back" });
     for (const step of ["creation-failed", "failure-received"] as const)
@@ -198,7 +199,7 @@ describe("state labels", () => {
     expect(pending.feed).not.toMatch(/on its way/);
     // with an earlier good read, that read stands while the new one is read
     const kept = rowState(row(), { ...read(pay("Disputed"), 1_000, { dispute: progress("ruled", 221n) }), disputePending: true });
-    expect(kept.feed).toMatch(/^The court ruled on case 221/);
+    expect(kept.feed).toMatch(/^Ruled on case 221/);
   });
 
   it("settled: who was paid comes from Captured or Voided, how from the events", () => {
@@ -214,6 +215,34 @@ describe("state labels", () => {
     // A seed whose events are older than the pages read: only who was paid is known.
     expect(s("Captured", [])).toMatchObject({ final: true, feed: "Paid to the merchant" });
     expect(s("Voided", [])).toMatchObject({ final: true, feed: "Refunded to the buyer" });
+  });
+
+  it("labels stay short: a feed line at most 12 words, a payer's line at most 18, and the payer's line never opens with its pill", () => {
+    const failed = [ev("DisputeOpened", H(1), 1, { disputeID: 4n }), ev("DisputeCreationFailed", H(1), 2, { disputeID: 4n })];
+    const ruled = (ruling: bigint) => [ev("RulingExecuted", H(1), 9, { ruling })];
+    const disputed = (step: KlerosX402DisputeProgress["step"]) => rowState(row(), read(pay("Disputed"), 1_000, { dispute: progress(step, 221n) }));
+    const all = [
+      rowState(row()),
+      rowState(row(), { error: "refused", now: 0, eventCount: 0 }),
+      rowState(row(), read(pay("None"))),
+      rowState(row(), read(pay("Authorized", 2_000), 1_000)),
+      rowState(row(), read(pay("Authorized", 2_000), 2_000)),
+      rowState(row(failed), read(pay("Authorized", 2_000), 1_000)),
+      rowState(row(), { ...read(pay("Disputed"), 1_000), disputeError: "x" }),
+      rowState(row(), { ...read(pay("Disputed"), 1_000), disputePending: true }),
+      ...(["sent", "delivered", "case-open", "ruled", "ruling-received", "creation-failed", "reopened"] as const).map(disputed),
+      ...[ruled(0n), ruled(2n), [ev("PayerAccepted", H(1), 9)], [ev("CapturedUnchallenged", H(1), 9)], []].map((e) =>
+        rowState(row(e), read(pay("Captured"))),
+      ),
+      ...[ruled(0n), ruled(1n), [ev("MerchantRefunded", H(1), 9)], []].map((e) => rowState(row(e), read(pay("Voided")))),
+    ];
+    const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+    for (const s of all) {
+      expect(words(s.feed), s.feed).toBeLessThanOrEqual(12);
+      expect(words(s.mine), s.mine).toBeLessThanOrEqual(18);
+      // The pill sits beside the payer's line: the line goes on from it, never opens by saying it again.
+      if (s.key !== "loading" && s.key !== "not-found") expect(s.mine.toLowerCase().startsWith(s.pill.toLowerCase()), s.mine).toBe(false);
+    }
   });
 
   it("no label uses an em dash", () => {

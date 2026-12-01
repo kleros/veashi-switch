@@ -5,8 +5,8 @@ import type { Address } from "viem";
 import { shortHash } from "../../components/format";
 import { Callout, LibButton } from "../../components/ui";
 import { FEED_STEP, coverText, shortLeft, timeAgo } from "./feedModel";
-import { ColHead, Column, HomeCard, Mono, SkeletonLine, ToneDot } from "./homeUi";
-import { BUSY_TEXT, sameAddress, useAfter, type Feed, type FeedItem } from "./hooks";
+import { ColHead, Column, HomeCard, Mono, SkeletonLine, SLOW_TEXT, ToneDot } from "./homeUi";
+import { sameAddress, useAfter, type Feed, type FeedItem } from "./hooks";
 import { OpenPayment } from "./OpenPayment";
 
 /** Every payment on our operator, newest first: the recent window, the seed payments, and older pages on demand. */
@@ -35,7 +35,7 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
       </ColHead>
       <HomeCard>
         <p className="sub" style={{ fontSize: "var(--fs-sm)" }}>
-          What other buyers are doing right now. Open any of them to follow its case.
+          Open any payment to follow its case.
         </p>
         {feed.error ? (
           <Callout tone="err" title="The live feed did not load" data-testid="feed-error">
@@ -57,7 +57,7 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
             </Rows>
             {slow && (
               <p className="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>
-                {BUSY_TEXT}
+                {SLOW_TEXT}
               </p>
             )}
           </>
@@ -65,13 +65,13 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
           <>
             {data.logsError && (
               <Callout tone="warn" title="Recent payments did not load" data-testid="feed-logs-error">
-                <p>The Arc test network did not send the latest payments, so this list may miss some.</p>
+                <p>This list may miss some.</p>
                 <Retry onClick={feed.retry} />
               </Callout>
             )}
             {items.length === 0 ? (
               <p className="muted" data-testid="feed-empty">
-                No payments yet. Buy a test picture to make the first one.
+                No payments yet.
               </p>
             ) : (
               <Rows data-testid="feed-rows">
@@ -88,7 +88,7 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
             {!data.logsError && (
               <span className="muted" data-testid="feed-cover">
                 {coverText(data.pages, data.reachedStart)}
-                {feed.stale && ". Not updating: the network did not answer, trying again"}
+                {feed.stale && ". Not updating; retrying"}
               </span>
             )}
             {(hidden > 0 || !data.reachedStart) && (
@@ -110,12 +110,10 @@ export const LiveFeed: React.FC<{ feed: Feed; you?: Address; now: number }> = ({
             )}
           </Foot>
         )}
-        {/* Without a wallet the start card carries this form (board R2-H2): the feed stays as tall as its rows. */}
-        {you && (
-          <Open>
-            <OpenPayment label="Paid from another device? Open any payment by its ID" />
-          </Open>
-        )}
+        {/* Here in every state: with the start card's prose cut, the feed was the shorter column and the form evens them. */}
+        <Open>
+          <OpenPayment />
+        </Open>
       </HomeCard>
     </Column>
   );

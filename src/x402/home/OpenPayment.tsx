@@ -4,8 +4,8 @@ import styled from "styled-components";
 import { FieldError, Icon, LibButton } from "../../components/ui";
 import { isPaymentHash } from "./feedModel";
 
-/** "Paid from another device?": opens /x402/payment/<hash> for a payment ID typed or pasted in. */
-export const OpenPayment: React.FC<{ label?: string }> = ({ label = "Paid from another device? Open a payment by its ID" }) => {
+/** Opens /x402/payment/<hash> for a payment ID typed or pasted in (paid on another device, or someone else's). */
+export const OpenPayment: React.FC<{ label?: string }> = ({ label = "Open a payment by its ID" }) => {
   const id = useId();
   const nav = useNavigate();
   const [value, setValue] = useState("");
@@ -17,7 +17,7 @@ export const OpenPayment: React.FC<{ label?: string }> = ({ label = "Paid from a
       setError(
         hash === ""
           ? "Paste a payment ID first."
-          : "A payment ID is 0x followed by 64 characters from 0-9 and a-f. Copy it whole from your receipt or the payment page.",
+          : "A payment ID is 0x and 64 characters from 0-9 and a-f. Copy it whole from your receipt.",
       );
       return;
     }

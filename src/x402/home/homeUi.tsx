@@ -5,6 +5,9 @@ import styled, { css, keyframes } from "styled-components";
 import { Icon, Pill } from "../../components/ui";
 import type { RowTone } from "./feedModel";
 
+/** The line a panel shows while a first read takes long: Arc's public RPC is shared and rate-limits. */
+export const SLOW_TEXT = "Arc's test network is slow right now; still reading.";
+
 /** A column of the two-column row: its heading, then a card that fills the rest, so both columns end on one line. */
 export const Column = styled.section`
   display: flex;
@@ -183,7 +186,7 @@ export const PicturePreview: React.FC<{ size?: number }> = ({ size = 120 }) => (
         <rect x="54" y="104" width="20" height="6" rx="2" fill="var(--text-3)" />
       </svg>
     </PreviewTile>
-    <figcaption>Preview, blurred until you buy</figcaption>
+    <figcaption>Blurred until you buy</figcaption>
   </PreviewFigure>
 );
 

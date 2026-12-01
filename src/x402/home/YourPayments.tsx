@@ -6,10 +6,9 @@ import { ButtonLink, Callout, FieldError, Icon, LibButton } from "../../componen
 import { DISPUTE_GAS_ALLOWANCE } from "../buy/costs";
 import { X402 } from "../config";
 import { PAGE_HOURS, formatDuration, loopCost, shortLeft, timeAgo } from "./feedModel";
-import { disputePrice, price } from "./HowItWorks";
-import { ColHead, Column, HomeCard, Mono, OutButton, OutLink, PicturePreview, SkeletonLine, StepMark, TonePill } from "./homeUi";
-import { BUSY_TEXT, sameAddress, useAfter, type ArcWallet, type DemoParams, type Feed, type FeedItem } from "./hooks";
-import { OpenPayment } from "./OpenPayment";
+import { ColHead, Column, HomeCard, Mono, OutButton, OutLink, PicturePreview, SkeletonLine, SLOW_TEXT, StepMark, TonePill } from "./homeUi";
+import { sameAddress, useAfter, type ArcWallet, type DemoParams, type Feed, type FeedItem } from "./hooks";
+import { disputePrice, price } from "./prices";
 
 interface Props {
   feed: Feed;
@@ -61,7 +60,7 @@ export const YourPayments: React.FC<Props> = (props) => {
           </Items>
           {slow && (
             <p className="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>
-              {BUSY_TEXT}
+              {SLOW_TEXT}
             </p>
           )}
         </HomeCard>
@@ -69,14 +68,14 @@ export const YourPayments: React.FC<Props> = (props) => {
         // The recent payments were not read: "no payments" would be a guess.
         <HomeCard data-testid="mine-error">
           <Callout tone="err" title="Your payments did not load">
-            <p>The Arc test network did not send the recent payments. Your payments may be among them.</p>
+            <p>Arc did not send the recent payments, so yours may be missing.</p>
             <LibButton small variant="secondary" type="button" text="Try again" onClick={feed.retry} style={{ marginTop: 10 }} />
           </Callout>
         </HomeCard>
       ) : mine.length === 0 && unknownPayer.length > 0 ? (
         <HomeCard data-testid="mine-incomplete">
           <Callout tone="warn" title="Some payments could not be read yet">
-            <p>Yours may be among them. This page reads them again in a moment.</p>
+            <p>Yours may be among them. Trying again shortly.</p>
             <LibButton small variant="secondary" type="button" text="Try again" onClick={feed.retry} style={{ marginTop: 10 }} />
           </Callout>
         </HomeCard>
@@ -89,19 +88,16 @@ export const YourPayments: React.FC<Props> = (props) => {
   );
 };
 
-/** Not connected: the start card (connect, get USDC, buy) and opening a payment by its ID. */
+/** Not connected: the start card (connect, get USDC, buy), and a case in court to watch first. */
 const FirstVisit: React.FC<Props> = ({ wallet, params, feed }) => {
   const court = courtToWatch(feed);
   return (
     <HomeCard $accent data-testid="start-card" data-state="first-visit">
       <Intro>
-        <PicturePreview />
+        <PicturePreview size={96} />
         <div className="copy">
           <h3>Start here</h3>
-          <p>
-            Connect a wallet to see your payments. Buy one picture to try the whole loop: pay, check the file, dispute it if
-            the merchant cheated.
-          </p>
+          <p>Pay, check the file, dispute it if it is wrong.</p>
         </div>
       </Intro>
       <StepList>
@@ -109,7 +105,6 @@ const FirstVisit: React.FC<Props> = ({ wallet, params, feed }) => {
           n={1}
           state="current"
           title="Connect a wallet on Arc Testnet"
-          text="Any wallet that can add a custom network."
           error={wallet.error}
           action={
             <LibButton
@@ -127,7 +122,6 @@ const FirstVisit: React.FC<Props> = ({ wallet, params, feed }) => {
           n={3}
           state="todo"
           title="Buy the picture"
-          text={`A picture of a lit light bulb, ${price()} USDC. The buy page connects your wallet if you skipped step 1.`}
           action={
             <ButtonLink to="/x402/buy" data-testid="start-buy">
               Buy a test picture
@@ -135,10 +129,7 @@ const FirstVisit: React.FC<Props> = ({ wallet, params, feed }) => {
           }
         />
       </StepList>
-      <Bottom>
-        <OpenPayment label="Paid from another device? Open any payment by its ID" />
-        {court && <WatchCase court={court} />}
-      </Bottom>
+      <Bottom>{court && <WatchCase court={court} />}</Bottom>
     </HomeCard>
   );
 };
@@ -150,9 +141,9 @@ const courtToWatch = (feed: Feed) =>
 
 const WatchCase: React.FC<{ court: FeedItem }> = ({ court }) => (
   <Watch data-testid="watch-first">
-    <span>Just want to watch first? Open a payment in the live feed and follow its case from Arc to Arbitrum and back.</span>
+    <span>Rather watch first?</span>
     <Link to={`/x402/payment/${court.row.hash}`}>
-      {court.state.caseNumber !== undefined ? `Follow case ${court.state.caseNumber} in court now` : "Follow a case in court now"}
+      {court.state.caseNumber !== undefined ? `Follow case ${court.state.caseNumber} in court` : "Follow a case in court"}
     </Link>
   </Watch>
 );
@@ -160,9 +151,9 @@ const WatchCase: React.FC<{ court: FeedItem }> = ({ court }) => (
 /** What to hold to buy and dispute once: the picture, the court fee, and the gas of the dispute. */
 const usdcNeed = (params?: DemoParams) =>
   params
-    ? `You need about ${formatAmount(loopCost(X402.priceUnits, params.disputeCost + DISPUTE_GAS_ALLOWANCE), 18)} USDC on Arc Testnet ` +
-      `(pick Arc Testnet on Circle's faucet): ${price()} for the picture, ${disputePrice(params)} if you dispute, and a little gas.`
-    : `A picture costs ${price()} USDC on Arc Testnet and a dispute costs more. USDC also pays the gas on Arc.`;
+    ? `About ${formatAmount(loopCost(X402.priceUnits, params.disputeCost + DISPUTE_GAS_ALLOWANCE), 18)} USDC: ` +
+      `${price()} to buy, ${disputePrice(params)} to dispute, plus gas.`
+    : `${price()} USDC to buy; a dispute costs more, plus gas.`;
 
 /** Connected, nothing bought yet: what is done, and Buy as the next step; or watch a live case first. */
 const NoPayments: React.FC<Props> = ({ feed, wallet, params, balance }) => {
@@ -174,21 +165,18 @@ const NoPayments: React.FC<Props> = ({ feed, wallet, params, balance }) => {
   const state = (n: number) => (done[n - 1] ? "done" : n === current ? "current" : "todo");
   const data = feed.data!;
   const court = courtToWatch(feed);
-  const costs = `A picture costs ${price()}${params ? `; a dispute adds ${disputePrice(params)}` : ""}.`;
+  const costs = params ? `${price()} to buy, ${disputePrice(params)} to dispute, plus gas.` : `${price()} to buy.`;
   return (
     <HomeCard $accent data-testid="start-card" data-state="no-payments">
       <Intro>
-        <PicturePreview />
+        <PicturePreview size={96} />
         <div className="copy">
           <h3>
             {data.reachedStart
               ? "No payments from this wallet yet"
               : `No payments from this wallet in the last ${data.pages * PAGE_HOURS} hours`}
           </h3>
-          <p>
-            You're ready to buy. After you pay, your payment shows here, and you have{" "}
-            {params ? formatDuration(params.windowSeconds) : "a set time"} to check the file.
-          </p>
+          <p>After you pay, you have {params ? formatDuration(params.windowSeconds) : "a set time"} to check the file.</p>
         </div>
       </Intro>
       <StepList>
@@ -199,7 +187,6 @@ const NoPayments: React.FC<Props> = ({ feed, wallet, params, balance }) => {
             n={1}
             state="current"
             title="Switch your wallet to Arc Testnet"
-            text="Your wallet is on another network. The picture is paid for on Arc."
             error={wallet.error}
             action={
               <LibButton
@@ -221,7 +208,7 @@ const NoPayments: React.FC<Props> = ({ feed, wallet, params, balance }) => {
             balance.value !== undefined
               ? `You have ${formatBalance(balance.value, 18, undefined, 2)} USDC. ${costs}`
               : balance.error
-                ? `Your balance did not load. ${costs}`
+                ? `Balance not read. ${costs}`
                 : `Checking your balance. ${costs}`
           }
           action={
@@ -238,7 +225,6 @@ const NoPayments: React.FC<Props> = ({ feed, wallet, params, balance }) => {
           n={3}
           state={state(3)}
           title="Buy the picture"
-          text={`A lit light bulb, ${price()} USDC. The merchant may send the wrong file: that is the part to try.`}
           action={
             <ButtonLink to="/x402/buy" $primary={current === 3} data-testid="start-buy">
               Buy a test picture
@@ -313,7 +299,7 @@ const Step: React.FC<{
   n: number;
   state: "done" | "current" | "todo";
   title: string;
-  text: React.ReactNode;
+  text?: React.ReactNode;
   action?: React.ReactNode;
   error?: string | null;
 }> = ({ n, state, title, text, action, error }) => (
@@ -324,7 +310,7 @@ const Step: React.FC<{
         {title}
         {state === "done" && <span className="visually-hidden"> (done)</span>}
       </b>
-      <span>{text}</span>
+      {text && <span>{text}</span>}
       {error && (
         <FieldError role="alert" style={{ marginTop: 4 }}>
           <Icon.alert />
@@ -342,7 +328,7 @@ const Intro = styled.div`
   align-items: center;
   gap: 16px 20px;
   > .copy {
-    flex: 1 1 280px;
+    flex: 1 1 150px;
     display: flex;
     flex-direction: column;
     gap: 4px;

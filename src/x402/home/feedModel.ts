@@ -191,7 +191,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
       tone: "err",
       pill: "Not read",
       feed: "This payment could not be read",
-      mine: "This payment could not be read. It is tried again in a moment.",
+      mine: "Could not be read. Trying again shortly.",
     };
   const p = read.payment;
   const events = row.events;
@@ -205,8 +205,8 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         key: "window-closed",
         tone: "idle",
         pill: "Window closed",
-        feed: "Window closed. The merchant can collect the payment",
-        mine: "The window closed with no dispute. The merchant can now collect the payment.",
+        feed: "Window closed. The merchant can collect it",
+        mine: "No dispute. The merchant can now collect the payment.",
       };
     // Reopened: the home chain could not open the case, and the failure came back to Arc.
     const failed = last(events, "DisputeCreationFailed");
@@ -219,9 +219,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         tone: "err",
         pill: "Case not opened",
         feed: "The court case could not open. The window is open again",
-        mine: `The court case could not open, so your window is open again. ${
-          claimed ? "The court part of your fee was refunded." : "The court part of your fee can be refunded."
-        }`,
+        mine: `Your window is open again. ${claimed ? "The court part of your fee was refunded." : "The court part of your fee can be refunded."}`,
         windowEnd: p.disputeWindowEnd,
         attention: true,
       };
@@ -231,8 +229,8 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
       key: "window-open",
       tone: "open",
       pill: "Window open",
-      feed: "Paid into escrow. The buyer can still dispute",
-      mine: "In escrow. Check the file you got: you can still dispute it.",
+      feed: "In escrow. The buyer can still dispute",
+      mine: "In escrow. Check the file; you can still dispute it.",
       windowEnd: p.disputeWindowEnd,
       attention: true,
     };
@@ -247,15 +245,15 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         ...court,
         tone: "err",
         pill: "Disputed",
-        feed: "Disputed. Its court progress could not be read; trying again",
-        mine: "You disputed this payment. Its court progress could not be read; this page tries again in a moment.",
+        feed: "Disputed. Its court progress could not be read; retrying",
+        mine: "Its court progress could not be read. Trying again shortly.",
       };
     if (!d && read.disputePending)
       return {
         ...court,
         pill: "Disputed",
         feed: "Disputed. Reading its court progress…",
-        mine: "You disputed this payment. Reading its court progress…",
+        mine: "Reading its court progress…",
       };
     switch (d?.step) {
       case "creation-failed":
@@ -266,7 +264,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
           tone: "err",
           pill: "Case not opened",
           feed: "The court case could not open",
-          mine: "The court case could not open. Once Arc hears of it, your window opens again and the court part of your fee can be refunded.",
+          mine: "Once Arc hears of it, your window reopens and the court part of your fee can be refunded.",
           attention: true,
         };
       case "delivered":
@@ -281,14 +279,14 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
           ...court,
           pill: `In court · ${caseText(d.caseNumber)}`,
           feed: `In court: ${caseText(d.caseNumber)}`,
-          mine: `Your dispute is court ${caseText(d.caseNumber)}. Jurors decide it on Arbitrum.`,
+          mine: "Jurors decide it on Arbitrum.",
         };
       case "ruled":
         return {
           ...court,
           pill: "Ruled",
-          feed: `The court ruled on ${caseText(d.caseNumber)}. The ruling is on its way back`,
-          mine: `The court ruled on ${caseText(d.caseNumber)}. The ruling is on its way back to Arc.`,
+          feed: `Ruled on ${caseText(d.caseNumber)}. The ruling is on its way back`,
+          mine: `The ruling of ${caseText(d.caseNumber)} is on its way back to Arc.`,
         };
       case "ruling-received":
       case "settlement-deferred":
@@ -297,7 +295,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
           ...court,
           pill: "Ruling back",
           feed: "The ruling is back on Arc and waits to be applied",
-          mine: `The ruling of ${caseText(d.caseNumber)} is back on Arc and waits to be applied.`,
+          mine: `The ruling of ${caseText(d.caseNumber)} is on Arc and waits to be applied.`,
         };
       case "reopened":
       case "sent":
@@ -306,7 +304,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
           ...court,
           pill: "Disputed",
           feed: "Disputed. The case is on its way to the court",
-          mine: "You disputed this payment. The case is on its way to the court on Arbitrum.",
+          mine: "The case is on its way to the court on Arbitrum.",
         };
     }
   }
@@ -340,7 +338,7 @@ export function rowState(row: FeedRow, read?: RowRead, now?: number): RowState {
         tone: "idle",
         pill: "Paid to merchant",
         feed: "Window closed. Paid to the merchant",
-        mine: "The window closed with no dispute. The merchant was paid.",
+        mine: "The window closed with no dispute.",
       };
     return { ...settled, tone: "idle", pill: "Paid to merchant", feed: "Paid to the merchant", mine: "The merchant was paid." };
   }
