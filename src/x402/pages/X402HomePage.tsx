@@ -1,5 +1,4 @@
 import React, { useEffect } from "react";
-import { useLocation } from "react-router-dom";
 import styled from "styled-components";
 import { Shell } from "../../components/ui";
 import { HomeHero } from "../home/HomeHero";
@@ -18,7 +17,6 @@ export const X402HomePage: React.FC = () => {
   const params = useDemoParams();
   const balance = useArcBalance(wallet.connected ? wallet.address : undefined);
   const now = useNow();
-  const loc = useLocation();
 
   // The hero's facts (time to dispute, dispute fee, jurors) come from this read: when Arc's busy RPC refused it, read
   // again every 20 s rather than leave "Not read" up until the next window focus.
@@ -28,15 +26,6 @@ export const X402HomePage: React.FC = () => {
     const t = setInterval(() => void refetchParams(), 20_000);
     return () => clearInterval(t);
   }, [paramsFailed, refetchParams]);
-
-  // "How it works" in the top bar links here with #how-it-works: bring the hero into view, below the sticky bar.
-  useEffect(() => {
-    if (loc.hash !== "#how-it-works") return;
-    const el = document.getElementById("how-it-works");
-    if (!el) return;
-    el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    el.focus({ preventScroll: true });
-  }, [loc.key, loc.hash]);
 
   return (
     <Page>

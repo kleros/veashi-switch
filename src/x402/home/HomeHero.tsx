@@ -22,7 +22,7 @@ export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> 
     { label: "Decided by", value: params?.jurors ? `${params.jurors} jurors on Arbitrum` : "Jurors on Arbitrum" },
   ];
   return (
-    <Hero as="section" id="how-it-works" tabIndex={-1} aria-labelledby="x402-hero" data-testid="x402-hero">
+    <Hero as="section" aria-labelledby="x402-hero" data-testid="x402-hero">
       <div className="top">
         <div className="lead">
           <h1 id="x402-hero">Pay with x402. If the file is wrong, Kleros Court decides.</h1>
@@ -48,10 +48,6 @@ export const HomeHero: React.FC<{ params?: DemoParams; paramsError?: boolean }> 
 const Hero = styled(HomeCard)`
   gap: 24px;
   padding: 32px;
-  scroll-margin-top: calc(var(--bar-h, 0px) + 16px);
-  &:focus {
-    outline: none;
-  }
   .top {
     display: flex;
     flex-wrap: wrap;

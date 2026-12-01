@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import styled from "styled-components";
 import { useThemeMode } from "../theme/ThemeMode";
 import { X402 } from "../x402/config";
+import { HowItWorks as X402HowItWorks } from "../x402/home/HowItWorks";
 import { HelpDialog } from "./HelpDialog";
 import { chainColor } from "./route";
 import { TESTNET_BUILD, useChainNames, useRouteMaybe } from "./setup";
@@ -390,10 +391,11 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
   const names = useChainNames();
   const route = useRouteMaybe();
   const loc = useLocation();
-  const nav = useNavigate();
   const { name, toggle } = useThemeMode();
   const [help, setHelp] = useState(false);
   const demo = demoOf(loc.pathname);
+  // Each demo has its own "How it works": moving to the other demo (the back button, say) closes the open one.
+  useEffect(() => setHelp(false), [demo]);
   const bar = useRef<HTMLElement>(null);
   // Sticky things below the bar (and anything scrolled into view) keep clear of it: --bar-h is its height while it sticks.
   useEffect(() => {
@@ -458,10 +460,10 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
             variant="secondary"
             text="How it works"
             aria-label="How it works"
-            aria-haspopup={demo === "x402" ? undefined : "dialog"}
+            aria-haspopup="dialog"
             type="button"
             Icon={Icon.help}
-            onClick={() => (demo === "x402" ? nav({ pathname: "/x402", hash: "#how-it-works" }) : setHelp(true))}
+            onClick={() => setHelp(true)}
           />
           <IconButton
             type="button"
@@ -492,7 +494,7 @@ export const TopBar: React.FC<{ account?: React.ReactNode }> = ({ account }) => 
           </Tabs>
         )}
       </In>
-      {demo === "bulb" && <HelpDialog open={help} onClose={closeHelp} names={names} />}
+      {demo === "bulb" ? <HelpDialog open={help} onClose={closeHelp} names={names} /> : <X402HowItWorks open={help} onClose={closeHelp} />}
     </Bar>
   );
 };
