@@ -215,7 +215,17 @@ const Svg = styled.svg`
       stroke-dashoffset: 0;
     }
   }
-  /* A page with links in its circuit (the x402 payment page's skin): node and strand links. */
+  /* A page with links in its circuit (the x402 payment page's skin): node and strand links, each over a hit area at
+     least 24 units tall that outlines on keyboard focus, as a transaction link does. */
+  .t-link,
+  .strand-link {
+    outline: none;
+  }
+  .t-link:focus-visible .hit,
+  .strand-link:focus-visible .hit {
+    stroke: var(--purple-2);
+    stroke-width: 2;
+  }
   .t-link text {
     font-size: 13px;
     fill: var(--blue);
@@ -277,13 +287,21 @@ export interface CircuitSkin {
   lanes: [string, string];
   /** The circuit's description in words, in place of the order of travel. */
   desc: string;
-  /** A node's third line: a link, or a note ("" for none). A node left out shows the lightbulb's tx or state word. */
-  nodes?: Partial<Record<NodeKey, { link?: { label: string; href: string }; note?: string }>>;
+  /**
+   * A node's third line: a link (`aria` names its transaction and contains the label), or a note ("" for none). A node
+   * left out shows the lightbulb's tx or state word.
+   */
+  nodes?: Partial<Record<NodeKey, { link?: { label: string; href: string; aria?: string }; note?: string }>>;
   /** A strand label's link to that bridge's message, and its words (tooltip and accessible name). */
   strand?: (leg: LegName, oracleId: number) => { href?: string; title: string } | undefined;
   /** Mark a waiting strand with a clock beside its name, besides the moving pulse. */
   waitMark?: boolean;
+  /** A strand's colour by its oracle, in place of the lightbulb's colour by oracle ID. */
+  color?: (oracleId: number) => string;
 }
+
+/** A strand's colour: the skin's, else the lightbulb's by oracle ID. */
+const strandColor = (id: number, skin?: CircuitSkin) => skin?.color?.(id) ?? oracleColor(id);
 
 /** A status dot that also carries a check, clock or alert mark, so state is never colour alone. */
 const StatusDot: React.FC<{ x: number; y: number; state: NodeState }> = ({ x, y, state }) =>
@@ -341,7 +359,16 @@ function Node({ k, model, skin }: { k: NodeKey; model: CircuitModel; skin?: Circ
         {model.sub[k].length > 22 ? `${model.sub[k].slice(0, 21)}…` : model.sub[k]}
       </text>
       {own?.link ? (
-        <a className="t-link" href={own.link.href} target="_blank" rel="noreferrer" data-testid={`node-link-${k}`}>
+        <a
+          className="t-link"
+          href={own.link.href}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={own.link.aria}
+          data-testid={`node-link-${k}`}
+        >
+          {own.link.aria && <title>{own.link.aria}</title>}
+          <rect className="hit" x={x + 6} y={y + 11} width={NODE_W - 12} height={24} rx={3} fill="transparent" />
           <text x={x + 12} y={y + 27}>
             {own.link.label}
           </text>
@@ -396,7 +423,7 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
         const selected = model.selected.includes(o.id);
         const st = selected ? (L.oracles[o.id] ?? "ready") : "off";
         const d = strandPath(g, oy);
-        const color = oracleColor(o.id);
+        const color = strandColor(o.id, skin);
         const lx = labelX(g);
         const label = strandLabel(o.name);
         const tx = 9 + label.length * 7.4 + 6;
@@ -409,6 +436,7 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
               own,
               <g transform={`translate(${lx} ${oy - 6})`}>
                 {own ? <title>{own.title}</title> : label !== o.name && <title>{o.name}</title>}
+                {own?.href && <rect className="hit" x={-8} y={-16} width={tx + 18} height={24} rx={3} fill="transparent" />}
                 <circle cx={0} cy={-4} r={4} fill={selected ? color : "var(--wire-idle)"} />
                 <text x={9} y={0} className="t-strand" style={{ fill: selected ? "var(--text-2)" : "var(--text-3)" }}>
                   {label}
@@ -460,10 +488,12 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
             –
           </text>
         )}
+        {/* a skinned circuit keeps its top caption a little further from the next node, and sets the bottom one below
+            the strands, clear of the node box at its left */}
         <text
-          x={dir > 0 ? jx : jx + 24}
-          y={dir > 0 ? y - 30 : y + 50}
-          textAnchor={dir > 0 ? "middle" : "end"}
+          x={dir > 0 ? (skin ? jx - 8 : jx) : skin ? jx + 30 : jx + 24}
+          y={dir > 0 ? y - 30 : skin ? y + 56 : y + 50}
+          textAnchor={dir > 0 || skin ? "middle" : "end"}
           className="t-call"
         >
           {L.caption}
@@ -474,7 +504,7 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
 }
 
 /** A connector's arrow: a wire's takes the wire's state colour, a strand's its oracle colour (red if it failed). */
-function ArrowMark({ c, model }: { c: Connector; model: CircuitModel }) {
+function ArrowMark({ c, model, skin }: { c: Connector; model: CircuitModel; skin?: CircuitSkin }) {
   const { x, y, angle } = c.arrow;
   const common = {
     d: ARROW_PATH,
@@ -491,7 +521,7 @@ function ArrowMark({ c, model }: { c: Connector; model: CircuitModel }) {
     <path
       {...common}
       className={failed ? "arrow fail" : "arrow"}
-      stroke={failed ? undefined : oracleColor(c.oracle)}
+      stroke={failed ? undefined : strandColor(c.oracle, skin)}
       opacity={strandArrowOpacity(c.strand, c.leg, L.status)}
       data-state={c.strand}
     />
@@ -528,9 +558,20 @@ export const Circuit: React.FC<{ model: CircuitModel; names: ChainNames; label: 
         </IconButton>
       </Controls>
       <Scroll ref={scroll} data-testid="circuit-scroll" tabIndex={0} role="region" aria-label="Circuit, scrolls sideways">
-        <Svg viewBox="0 0 1000 380" role="img" aria-label={label} aria-describedby={descId} data-testid="circuit">
+        {/* A skinned circuit holds links: as a group (not an image, whose children are presentational) a screen reader
+            reaches each one by its name. */}
+        <Svg
+          viewBox="0 0 1000 380"
+          role={skin ? "group" : "img"}
+          aria-label={label}
+          aria-describedby={descId}
+          data-testid="circuit"
+        >
           <desc id={descId}>{skin ? skin.desc : travelOrder(model)}</desc>
-          <text x={180} y={32} className="t-lane">{skin ? skin.lanes[0] : `Request leg · ${names.foreign} → ${names.home}`}</text>
+          {/* with three or more strands a skinned circuit lifts its top lane title, clear of the top strand's label */}
+          <text x={180} y={skin && model.oracles.length >= 3 ? 22 : 32} className="t-lane">
+            {skin ? skin.lanes[0] : `Request leg · ${names.foreign} → ${names.home}`}
+          </text>
           {/* the bottom lane runs right to left: its title's arrow points the way its arrows do */}
           <text x={180} y={368} className="t-lane">{skin ? skin.lanes[1] : `Decision leg · ${names.foreign} ← ${names.home}`}</text>
           {connectors.map(
@@ -555,7 +596,7 @@ export const Circuit: React.FC<{ model: CircuitModel; names: ChainNames; label: 
           <Leg name="ruling" model={model} L={model.ruling} skin={skin} />
           <g aria-hidden="true">
             {connectors.map((c) => (
-              <ArrowMark key={c.id} c={c} model={model} />
+              <ArrowMark key={c.id} c={c} model={model} skin={skin} />
             ))}
           </g>
           {skin ? (

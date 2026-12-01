@@ -3,7 +3,8 @@
 // the escrow sits where the switch draws its bulb. Pure, so every state is unit-tested (caseCircuit.test.ts).
 //
 // The SDK reader's step decides how far the case is; the bridges read with the links (read.ts) only say which bridge
-// delivered. A leg the step says is done met its threshold, even while the logs read so far show fewer deliveries.
+// delivered. A leg the step says is done met its threshold, even while the logs read so far show fewer deliveries
+// (the links read lags the step for a poll or more): then a strand with no log claims nothing it cannot know.
 import type { KlerosX402DisputeStep } from "kleros-x402-sdk";
 import type { CircuitModel, LegModel, NodeKey, NodeState, StrandState } from "../../components/circuitModel";
 import type { LegName } from "../../components/circuitGeometry";
@@ -16,17 +17,22 @@ import {
   courtCaseUrl,
   isFailureStep,
   latestDisputeTxs,
+  formatAgo,
   rulingWords,
   settledLegs,
   type CourtRead,
   type FollowRead,
+  type TxLink,
   type TxRef,
 } from "./model";
 
 export const CHAINS = { foreign: "Arc Testnet", home: "Arbitrum Sepolia" } as const;
 
-/** A bridge on one leg: not sent yet, sent and not delivered, or delivered on the other chain. */
-export type StrandWord = "not sent" | "waiting" | "delivered";
+/**
+ * A bridge on one leg: not sent yet, sent and not delivered, or delivered on the other chain. Once the step moved past
+ * the leg, a bridge with no delivery read was not needed; while the logs read lag a leg already met, one is not read yet.
+ */
+export type StrandWord = "not sent" | "waiting" | "delivered" | "not needed" | "not read yet";
 
 export interface CaseStrand {
   id: number;
@@ -59,7 +65,8 @@ export interface EscrowView {
 }
 
 export interface NodeSkin {
-  link?: { label: string; href: string };
+  /** `aria` names the transaction for a screen reader; it contains the visible label. */
+  link?: { label: string; href: string; aria: string };
   note?: string;
 }
 
@@ -84,7 +91,13 @@ export interface CaseCircuitView {
 
 const SUCCESS: KlerosX402DisputeStep[] = ["sent", "delivered", "case-open", "ruled", "ruling-received", "settlement-deferred", "executed"];
 
-const STRAND: Record<StrandWord, StrandState> = { "not sent": "ready", waiting: "pending", delivered: "attested" };
+const STRAND: Record<StrandWord, StrandState> = {
+  "not sent": "ready",
+  waiting: "pending",
+  delivered: "attested",
+  "not needed": "ready",
+  "not read yet": "ready",
+};
 
 /** A placeholder strand while the bridges are not read: drawn off, so it claims no bridge and no count. */
 const UNREAD = -1;
@@ -99,20 +112,36 @@ function leg(
   from: "arc" | "arbitrum",
 ): CaseLeg {
   const oracles = facts?.oracles ?? [];
+  const threshold = facts?.threshold ?? 1;
+  const logged = (id: number) => !!facts?.[which][id];
+  const loggedCount = oracles.filter((o) => logged(o.id)).length;
+  const met = stepDone || (sent && (carried || (oracles.length > 0 && loggedCount >= threshold)));
+  // Met, yet the logs read show fewer deliveries than the threshold: they lag. With as many bridges as the threshold,
+  // every one was needed, so every one delivered; with more, which ones did is not read yet.
+  const lagging = met && loggedCount < threshold;
+  const word = (id: number): StrandWord =>
+    !sent
+      ? "not sent"
+      : logged(id)
+        ? "delivered"
+        : lagging
+          ? oracles.length === threshold
+            ? "delivered"
+            : "not read yet"
+          : stepDone
+            ? "not needed" // the next step went ahead without it, as the lightbulb's circuit says once a leg is done
+            : "waiting";
   const strands = oracles.map((o): CaseStrand => {
     const kind = bridgeKind(o.provider);
-    const word: StrandWord = !sent ? "not sent" : facts?.[which][o.id] ? "delivered" : "waiting";
     return {
       id: o.id,
       name: bridgeName(o.provider, o.id),
       kind,
-      word,
+      word: word(o.id),
       ...(sent && src && { link: messageLink(kind, src.hash, from) }),
     };
   });
-  const threshold = facts?.threshold ?? 1;
   const delivered = strands.filter((s) => s.word === "delivered").length;
-  const met = stepDone || (sent && (carried || (strands.length > 0 && delivered >= threshold)));
   return { sent, met, delivered, threshold, strands };
 }
 
@@ -125,11 +154,10 @@ function legModel(L: CaseLeg, caption: string): LegModel {
   return { status, oracles, attested, caption };
 }
 
+/** The leg's rule, met or not: the junction's tick and each strand's mark show the deliveries. */
 function caption(L: CaseLeg, read: FollowRead, opened: boolean): string {
   if (L.strands.length === 0) return read.linksError ? "Bridges not read" : opened ? "Bridges unknown" : "Reading bridges…";
-  const n = L.strands.length;
-  // Met, the junction shows a tick over "of k": the caption then counts the deliveries (at least k, the logs may lag).
-  return L.met ? `${Math.max(L.delivered, L.threshold)} of ${n} delivered` : `${L.threshold} of ${n} must agree`;
+  return `${L.threshold} of ${L.strands.length} must agree`;
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -241,18 +269,25 @@ export function caseCircuit(read: FollowRead): CaseCircuitView | null {
     foreignIn: CHAINS.foreign,
   };
 
-  const link = (label: string, href: string) => ({ link: { label, href } });
+  // Each link names its transaction for a screen reader: two nodes can link the same explorer.
+  const link = (label: string, href: string, what: string) => ({ link: { label, href, aria: `${what} on the ${label}` } });
+  const arc = (what: string, tx: TxRef) => link("Arc explorer", arcTxUrl(tx.hash), what);
+  const arb = (what: string, tx: TxRef) => ({ link: { label: "Arbiscan", href: arbTxUrl(tx.hash), aria: `${what} on Arbiscan` } });
   const skin: Partial<Record<NodeKey, NodeSkin>> = {};
-  skin.foreignOut = dt.opened ? link("Arc explorer", arcTxUrl(dt.opened.hash)) : { note: "" };
-  if (d.caseNumber !== undefined) skin.homeIn = link("Kleros Court", courtCaseUrl(d.caseNumber));
-  else if (failure) skin.homeIn = dt.creationFailed ? link("Arbiscan", arbTxUrl(dt.creationFailed.hash)) : { note: "not in time" };
+  skin.foreignOut = dt.opened ? arc("Dispute transaction", dt.opened) : { note: "" };
+  if (d.caseNumber !== undefined) {
+    skin.homeIn = { link: { label: "Kleros Court", href: courtCaseUrl(d.caseNumber), aria: `Court case #${d.caseNumber} on Kleros Court` } };
+  } else if (failure) skin.homeIn = dt.delivered ? arb("Delivery transaction", dt.delivered) : { note: "not in time" };
   else if (nodes.homeIn === "active") skin.homeIn = { note: d.step === "delivered" ? "opening" : "delivering" };
   if (jurors) skin.court = { note: jurors.note };
   else if (nodes.court === "done") skin.court = { note: "" };
   else if (failure) skin.court = { note: "" };
-  if (backSrc) skin.homeOut = link("Arbiscan", arbTxUrl(backSrc.hash));
+  if (backSrc) skin.homeOut = arb(failure ? "Failure transaction" : "Ruling transaction", backSrc);
   else if (backSent) skin.homeOut = { note: "" };
-  if (nodes.foreignIn === "done") skin.foreignIn = dt.applied ? link("Arc explorer", arcTxUrl(dt.applied.hash)) : { note: "" };
+  if (nodes.foreignIn === "done") {
+    const what = failure ? "Reopen" : split ? "Payout" : toMerchant ? "Payment" : "Refund";
+    skin.foreignIn = dt.applied ? arc(`${what} transaction`, dt.applied) : { note: "" };
+  }
   else if (nodes.foreignIn === "active") {
     skin.foreignIn = {
       note:
@@ -317,5 +352,33 @@ export function caseCircuit(read: FollowRead): CaseCircuitView | null {
       `Escrow: ${escrow.amount}, ${escrow.label.toLowerCase()}. In order: ${titles.foreignOut}; over the bridges ` +
       `(${words(dispute)}; ${dispute.threshold} must agree); ${titles.homeIn}; ${titles.court}; ${titles.homeOut}; ` +
       `back over the bridges (${words(ruling)}); ${titles.foreignIn}.`,
+  };
+}
+
+/** A crossing waiting longer than this is called slow on the status card, with its bridges' messages to check. */
+export const SLOW_CROSSING_S = 2 * 3600;
+
+/**
+ * The status card's one line and links while a crossing takes longer than usual (case 221's ruling waited hours at
+ * Axelar): how long it has been on its way, and each waiting bridge's message. Undefined while nothing is slow.
+ */
+export function slowCrossing(read: FollowRead, view: CaseCircuitView | null): { lede: string; links: TxLink[] } | undefined {
+  const d = read.status.dispute;
+  const dt = latestDisputeTxs(read);
+  if (!d || !dt || !view || read.status.stage === "settled") return undefined;
+  const out = d.step === "sent" && !dt.carried && !view.dispute.met;
+  const back = (d.step === "ruled" || d.step === "creation-failed") && !dt.carriedBack && !view.ruling.met;
+  if (!out && !back) return undefined;
+  const at = out ? dt.openedAt : dt.sentBackAt;
+  const now = Number(read.status.now);
+  if (at === undefined || now - at < SLOW_CROSSING_S) return undefined;
+  const what = out ? "case" : d.step === "ruled" ? "ruling" : "failure";
+  const waiting = (out ? view.dispute : view.ruling).strands.filter((s) => s.word === "waiting" && s.link);
+  return {
+    lede: `The ${what} is slower than usual: it left ${out ? "Arc" : "Arbitrum"} ${formatAgo(now - at)} ago.`,
+    links: waiting.map((s) => ({
+      label: waiting.length === 1 ? `${capitalize(what)} on ${s.link!.site}` : `${s.name} on ${s.link!.site}`,
+      href: s.link!.href,
+    })),
   };
 }

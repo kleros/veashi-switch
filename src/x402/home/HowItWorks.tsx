@@ -141,7 +141,7 @@ export function guide(params?: DemoParams): Guide {
             title: "Several bridges: k of n must agree",
             text:
               "A message between Arc and Arbitrum crosses over its route's bridges: Axelar, LayerZero, CCTP v2 or CCIP. " +
-              "A route can use one bridge or several; the Arc route uses Axelar today. Each dispute names its bridges " +
+              "A route can use one bridge or several, and each dispute names its bridges " +
               "and how many must deliver, for example 2 of 3. Once that many have delivered, the gateway can act, so a " +
               "slow or stuck bridge does not hold the case up.",
           },

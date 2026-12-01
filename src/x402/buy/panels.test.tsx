@@ -85,10 +85,14 @@ describe("the Buy panel", () => {
       "Jurors 3",
       "Dispute fee 2.545 USDC, not returned",
       "Dispute gas up to 0.03 USDC",
-      "One free signature, no gas.",
       "Sign and pay 0.01 USDC",
     ])
       expect(t).toContain(fact);
+  });
+  it("says what is missing and how paying works in one line", () => {
+    expect(buy()).toContain("Connect a wallet; then one free signature, no gas.");
+    expect(buy()).not.toContain("Connect a wallet first.");
+    expect(buy(wallet({ onArc: false }))).toContain("Switch your wallet to Arc Testnet; then one free signature, no gas.");
   });
   it("says it in a headline and one short line, not paragraphs", () => {
     const t = buy();

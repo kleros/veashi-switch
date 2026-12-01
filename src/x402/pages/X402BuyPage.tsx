@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { isHash, type Hex } from "viem";
 import { findDeployment, type KlerosX402PaymentStatus } from "kleros-x402-sdk";
+import { plainError } from "../../components/errors";
 import { ButtonLink, Callout, Icon, LibButton, PageHead, Shell } from "../../components/ui";
 import { Loader } from "../../components/Loader";
 import { shortHash } from "../../components/format";
@@ -134,7 +135,14 @@ export const X402BuyPage: React.FC = () => {
   const paymentHash = asked && isHash(asked) ? (asked.toLowerCase() as Hex) : null;
   const wallet = useArcWallet();
   const [offer, retryOffer] = useLoad(() => fetchOffer(), []);
-  const [terms, retryTerms] = useLoad(() => readDisputeTerms(), []);
+  // A failed terms read is worded as the payment page words one (a rate limit: "the test network is busy…").
+  const [terms, retryTerms] = useLoad(
+    () =>
+      readDisputeTerms().catch((e: unknown) => {
+        throw new Error(plainError(e));
+      }),
+    [],
+  );
   const balance = useBalance(wallet);
   const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
   const fee = terms.state === "ready" ? terms.value.arbitrationCost : null;

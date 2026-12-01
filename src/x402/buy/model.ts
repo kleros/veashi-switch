@@ -118,7 +118,7 @@ export function loopProgress(step: KlerosX402DisputeStep | undefined): LoopProgr
     case undefined:
       return { done: 1, current: null, failed: null };
     case "sent":
-      // crossing over Axelar, between "Dispute sent" and the court: no node is being worked on yet
+      // crossing over the bridges, between "Dispute sent" and the court: no node is being worked on yet
       return { done: 2, current: null, failed: null };
     case "delivered":
       return { done: 2, current: 2, failed: null };
@@ -181,7 +181,7 @@ export function caseLine(step: KlerosX402DisputeStep | undefined): string {
       return "The ruling was applied.";
     case "creation-failed":
     case "failure-received":
-      return "The payment opens to a new dispute once that news reaches Arc.";
+      return "Once the failure reaches Arc, the payment opens to a new dispute.";
     case "reopened":
       return "The payment is open to a new dispute again, for a short window.";
   }

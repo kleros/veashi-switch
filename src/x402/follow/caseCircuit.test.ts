@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { circuitConnectors } from "../../components/circuitGeometry";
 import { bridgeKind, bridgeName, messageLink, storedBy, type BridgeFacts } from "./bridges";
-import { caseCircuit, type CaseCircuitView } from "./caseCircuit";
+import { caseCircuit, SLOW_CROSSING_S, slowCrossing, type CaseCircuitView } from "./caseCircuit";
 import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
-import { FIXTURES } from "./fixtures";
+import { FIXTURES, NOW, type FixtureName } from "./fixtures";
 import type { DisputeTxs, FollowRead } from "./model";
 
 const TX = `0x${"ab".repeat(32)}` as const;
@@ -74,14 +74,59 @@ describe("the case circuit", () => {
     }
   });
 
-  it("draws every disputed state the reader returns", () => {
-    for (const [name, read] of Object.entries(FIXTURES)) {
-      if (!read.status.dispute) continue;
-      const v = view(read);
-      expect(v.model.titles.foreignOut, name).toBe("Dispute opened");
-      expect(v.model.nodes.foreignOut, name).toBe("done");
-      expect(v.escrow.amount, name).toMatch(/USDC$/);
-    }
+  // Every disputed state the reader returns, written by hand from what each step means: the five nodes (foreignOut,
+  // homeIn, court, homeOut, foreignIn as d done, a active, f failed, i idle), each leg's status, and the third line of
+  // each node in progress. These fixtures carry no bridges, so a leg is met by its step or by the carried report.
+  const D = { d: "done", a: "active", f: "fail", i: "idle" } as const;
+  it.each<[FixtureName, string, string, string, Record<string, string>]>([
+    ["sent", "diiii", "live", "ready", {}],
+    ["sent-carried", "daiii", "done", "ready", { homeIn: "delivering" }],
+    ["delivered", "daiii", "done", "ready", { homeIn: "opening" }],
+    ["case-open", "ddaii", "done", "ready", { court: "case open" }],
+    ["case-evidence", "ddaii", "done", "ready", {}],
+    ["case-voting", "ddaii", "done", "ready", {}],
+    ["case-appeal", "ddaii", "done", "ready", {}],
+    ["case-execution", "ddaii", "done", "ready", { court: "" }],
+    ["ruled", "ddddi", "done", "live", {}],
+    ["ruled-carried", "dddda", "done", "done", { foreignIn: "delivering" }],
+    ["ruling-received", "dddda", "done", "done", { foreignIn: "applying" }],
+    ["settlement-deferred", "dddda", "done", "done", { foreignIn: "payout pending" }],
+    ["ruled-for-buyer", "ddddd", "done", "done", {}],
+    ["ruled-for-merchant", "ddddd", "done", "done", {}],
+    ["ruled-refused", "ddddd", "done", "done", {}],
+    ["creation-failed", "dfidi", "done", "live", {}],
+    ["creation-failed-carried", "dfida", "done", "done", { foreignIn: "delivering" }],
+    ["failure-received", "dfida", "done", "done", { foreignIn: "applying" }],
+    ["reopened", "dfidd", "done", "done", {}],
+    ["reopened-closed", "dfidd", "done", "done", {}],
+  ])("draws %s: nodes %s, dispute leg %s, ruling leg %s", (name, nodes, dispute, ruling, notes) => {
+    const v = view(FIXTURES[name]);
+    const keys = ["foreignOut", "homeIn", "court", "homeOut", "foreignIn"] as const;
+    expect(Object.fromEntries(keys.map((k) => [k, v.model.nodes[k]]))).toEqual(
+      Object.fromEntries(keys.map((k, i) => [k, D[nodes[i] as keyof typeof D]])),
+    );
+    expect(v.model.dispute.status).toBe(dispute);
+    expect(v.model.ruling.status).toBe(ruling);
+    for (const [k, note] of Object.entries(notes)) expect(v.nodes[k as (typeof keys)[number]]?.note, k).toBe(note);
+    expect(v.model.titles.foreignOut).toBe("Dispute opened");
+    expect(v.escrow.amount).toMatch(/USDC$/);
+  });
+
+  it("names each node link's transaction, and links the delivery (not the failure twice) when the court could not open the case", () => {
+    const done = view(FIXTURES["ruled-for-buyer"]).nodes;
+    expect(done.foreignOut?.link).toMatchObject({ label: "Arc explorer", aria: "Dispute transaction on the Arc explorer" });
+    expect(done.homeIn?.link).toMatchObject({ label: "Kleros Court", aria: "Court case #221 on Kleros Court" });
+    expect(done.homeOut?.link).toMatchObject({ label: "Arbiscan", aria: "Ruling transaction on Arbiscan" });
+    expect(done.foreignIn?.link).toMatchObject({ label: "Arc explorer", aria: "Refund transaction on the Arc explorer" });
+    expect(view(FIXTURES["ruled-for-merchant"]).nodes.foreignIn?.link?.aria).toBe("Payment transaction on the Arc explorer");
+    const failed = FIXTURES.reopened;
+    const f = view(failed).nodes;
+    const dt = failed.txs.disputes[0];
+    expect(f.homeIn?.link).toMatchObject({ aria: "Delivery transaction on Arbiscan", href: expect.stringContaining(dt.delivered!.hash) });
+    expect(f.homeOut?.link).toMatchObject({ aria: "Failure transaction on Arbiscan", href: expect.stringContaining(dt.creationFailed!.hash) });
+    expect(f.foreignIn?.link?.aria).toBe("Reopen transaction on the Arc explorer");
+    // every visible label is part of its accessible name
+    for (const n of [...Object.values(done), ...Object.values(f)]) if (n?.link) expect(n.link.aria).toContain(n.link.label);
   });
 
   it("1 bridge on its way: waiting, nothing met, the ruling leg not sent", () => {
@@ -103,7 +148,7 @@ describe("the case circuit", () => {
     const v = fixture("two-one-met");
     expect(words(v, "dispute")).toEqual({ Axelar: "waiting", LayerZero: "delivered" });
     expect(v.dispute).toMatchObject({ met: true, delivered: 1, threshold: 1 });
-    expect(v.model.dispute).toMatchObject({ status: "done", attested: 1, caption: "1 of 2 delivered" });
+    expect(v.model.dispute).toMatchObject({ status: "done", attested: 1, caption: "1 of 2 must agree" });
     expect(v.model.nodes.homeIn).toBe("active");
     expect(v.nodes.homeIn).toEqual({ note: "delivering" });
     expect(v.strands.dispute[1].href).toMatch(/^https:\/\/testnet\.layerzeroscan\.com\/tx\/0x/);
@@ -113,9 +158,10 @@ describe("the case circuit", () => {
     const v = fixture("three-two-met");
     expect(words(v, "ruling")).toEqual({ Axelar: "waiting", LayerZero: "delivered", "CCTP v2": "delivered" });
     expect(v.ruling).toMatchObject({ sent: true, met: true, delivered: 2, threshold: 2 });
-    expect(v.model.ruling.caption).toBe("2 of 3 delivered");
-    expect(v.model.dispute.caption).toBe("3 of 3 delivered");
-    // a stuck bridge stays a waiting strand: the chain says nothing more about it
+    // the rule stays in words once met: the junction's tick and the strands' marks show the deliveries
+    expect(v.model.ruling.caption).toBe("2 of 3 must agree");
+    expect(v.model.dispute.caption).toBe("2 of 3 must agree");
+    // a stuck bridge stays a waiting strand while the ruling's delivery step has not run: it may still be the one
     expect(v.model.ruling.oracles).toEqual({ 0: "pending", 1: "attested", 2: "attested" });
     expect(v.model.nodes).toMatchObject({ homeIn: "done", court: "done", homeOut: "done", foreignIn: "active" });
     // the ruling leg's links start from the ruling's transaction on Arbitrum; CCTP v2 links it on Arbiscan
@@ -123,13 +169,14 @@ describe("the case circuit", () => {
     expect(v.escrow).toMatchObject({ state: "disputed", label: "Disputed" });
   });
 
-  it("4 bridges, 3 must agree, paid to the merchant: every strand drawn with its arrow", () => {
+  it("4 bridges, 3 must agree, paid to the merchant: every strand drawn with its arrow, CCIP not needed", () => {
     const v = fixture("merchant-paid");
     expect(v.model.oracles.map((o) => o.name)).toEqual(["Axelar", "LayerZero", "CCTP v2", "CCIP"]);
-    expect(words(v, "ruling")).toMatchObject({ CCIP: "waiting" });
-    expect(v.model.ruling).toMatchObject({ status: "done", attested: 3, caption: "3 of 4 delivered" });
-    // every bridge delivered the case: the caption counts four, the junction's tick sits over "of 3"
-    expect(v.model.dispute).toMatchObject({ status: "done", attested: 4, caption: "4 of 4 delivered" });
+    // the ruling was applied without CCIP's delivery: it no longer waits (no pulse, no clock), as the lightbulb says
+    expect(words(v, "ruling")).toEqual({ Axelar: "delivered", LayerZero: "delivered", "CCTP v2": "delivered", CCIP: "not needed" });
+    expect(v.model.ruling).toMatchObject({ status: "done", attested: 3, caption: "3 of 4 must agree", oracles: { 3: "ready" } });
+    // every bridge delivered the case: the junction's tick sits over "of 3"
+    expect(v.model.dispute).toMatchObject({ status: "done", attested: 4, caption: "3 of 4 must agree" });
     const strands = circuitConnectors(v.model).filter((c) => c.kind === "strand");
     expect(strands).toHaveLength(8);
     expect(v.escrow).toEqual({ state: "paid", amount: "0.01 USDC", label: "Paid to the merchant" });
@@ -150,17 +197,28 @@ describe("the case circuit", () => {
     expect(v.failure).toBe(true);
     expect(v.model.titles).toMatchObject({ homeIn: "Case not opened", court: "No vote", homeOut: "Failure sent", foreignIn: "Window reopened" });
     expect(v.model.nodes).toMatchObject({ homeIn: "fail", court: "idle", homeOut: "done", foreignIn: "done" });
-    expect(words(v, "ruling")).toEqual({ Axelar: "waiting", "Bridge #4": "delivered" });
+    expect(words(v, "ruling")).toEqual({ Axelar: "not needed", "Bridge #4": "delivered" });
     expect(v.lanes[1]).toMatch(/^Failure · /);
     expect(v.escrow).toEqual({ state: "held", amount: "0.01 USDC", label: "In escrow" });
   });
 
-  it("the reader's step wins: a leg it moved past is met even while the logs show fewer deliveries", () => {
-    const read = withBridges(FIXTURES["case-open"], { threshold: 2, oracles: [{ id: 0, provider: "axelar" }, { id: 1, provider: "layer-zero" }], out: {}, back: {} });
-    const v = view(read);
-    expect(v.dispute).toMatchObject({ met: true, delivered: 0 });
-    expect(v.model.dispute).toMatchObject({ status: "done", attested: 2, caption: "2 of 2 delivered" });
-    expect(words(v, "dispute")).toEqual({ Axelar: "waiting", LayerZero: "waiting" });
+  it("the reader's step wins: a leg it moved past is met, and its strands agree while the logs read lag behind", () => {
+    const a = { id: 0, provider: "axelar" };
+    const lz = { id: 1, provider: "layer-zero" };
+    const cctp = { id: 2, provider: "cctp" };
+    // as many bridges as the threshold: every one was needed, so every one delivered
+    const all = view(withBridges(FIXTURES["case-open"], { threshold: 2, oracles: [a, lz], out: {}, back: {} }));
+    expect(all.dispute).toMatchObject({ met: true, delivered: 2 });
+    expect(all.model.dispute).toMatchObject({ status: "done", attested: 2, caption: "2 of 2 must agree" });
+    expect(words(all, "dispute")).toEqual({ Axelar: "delivered", LayerZero: "delivered" });
+    // more bridges than the threshold: which ones delivered is not read yet; none of them waits or pulses
+    const some = view(withBridges(FIXTURES["case-open"], { threshold: 2, oracles: [a, lz, cctp], out: { 1: { hash: TX, block: 1n } }, back: {} }));
+    expect(words(some, "dispute")).toEqual({ Axelar: "not read yet", LayerZero: "delivered", "CCTP v2": "not read yet" });
+    expect(some.model.dispute).toMatchObject({ status: "done", attested: 2, oracles: { 0: "ready", 1: "attested", 2: "ready" } });
+    // today's route, the ruling arrived on Arc before the logs show Axelar's delivery: delivered, not waiting
+    const one = view(withBridges(FIXTURES["ruling-received"], { threshold: 1, oracles: [a], out: { 0: { hash: TX, block: 1n } }, back: {} }));
+    expect(words(one, "ruling")).toEqual({ Axelar: "delivered" });
+    expect(one.model.ruling.oracles).toEqual({ 0: "attested" });
   });
 
   it("does not call a leg met on fewer deliveries than its threshold while the step has not moved", () => {
@@ -174,6 +232,28 @@ describe("the case circuit", () => {
     expect(v.dispute).toMatchObject({ met: false, delivered: 1 });
     expect(v.model.dispute).toMatchObject({ status: "live", attested: 1, caption: "2 of 3 must agree" });
     expect(v.model.nodes.homeIn).toBe("idle");
+    expect(words(v, "dispute")).toEqual({ Axelar: "waiting", LayerZero: "waiting", "CCTP v2": "delivered" });
+  });
+
+  it("calls a crossing slow after two hours, and links each waiting bridge's message", () => {
+    const at = (read: FollowRead, ago: number, key: "openedAt" | "sentBackAt"): FollowRead => ({
+      ...read,
+      txs: { ...read.txs, disputes: read.txs.disputes.map((d) => ({ ...d, [key]: Number(NOW) - ago })) },
+    });
+    const slow = (read: FollowRead) => slowCrossing(read, caseCircuit(read));
+    const ruled = withBridges(FIXTURES.ruled, { threshold: 1, oracles: [{ id: 0, provider: "axelar" }], out: { 0: { hash: TX, block: 1n } }, back: {} });
+    expect(slow(at(ruled, SLOW_CROSSING_S - 60, "sentBackAt"))).toBeUndefined();
+    const late = slow(at(ruled, 10 * 3600 + 52 * 60, "sentBackAt"))!;
+    expect(late.lede).toBe("The ruling is slower than usual: it left Arbitrum 10 h 52 min ago.");
+    expect(late.links).toEqual([{ label: "Ruling on Axelarscan", href: `https://testnet.axelarscan.io/gmp/${FIXTURES.ruled.txs.disputes[0].rulingSent!.hash}` }]);
+    // the case on its way out, over two bridges, both waiting: one link each, by name
+    const sent = withBridges(FIXTURES.sent, { threshold: 1, oracles: [{ id: 0, provider: "axelar" }, { id: 1, provider: "layer-zero" }], out: {}, back: {} });
+    const out = slow(at(sent, 3 * 3600, "openedAt"))!;
+    expect(out.lede).toBe("The case is slower than usual: it left Arc 3 h 00 min ago.");
+    expect(out.links.map((l) => l.label)).toEqual(["Axelar on Axelarscan", "LayerZero on LayerZero Scan"]);
+    // carried over already, or delivered: nothing is slow
+    expect(slow(at(FIXTURES["ruled-carried"], 5 * 3600, "sentBackAt"))).toBeUndefined();
+    expect(slow(at(FIXTURES["ruled-for-buyer"], 5 * 3600, "sentBackAt"))).toBeUndefined();
   });
 
   it("before the bridges are read: one neutral strand drawn off, and the caption says why", () => {

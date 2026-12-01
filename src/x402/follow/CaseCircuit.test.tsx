@@ -55,6 +55,37 @@ describe("CaseCircuit", () => {
     expect(html).toContain('data-testid="node-link-homeIn"');
   });
 
+  it("lets a screen reader reach every link: the circuit is a group, each link named, each over a 24-unit hit area", () => {
+    const html = render("three-two-met");
+    expect(html).toMatch(/<svg[^>]*role="group"[^>]*data-testid="circuit"/);
+    expect(html).toContain('aria-label="Dispute transaction on the Arc explorer"');
+    expect(html).toContain('aria-label="Court case #221 on Kleros Court"');
+    expect(html).toMatch(/data-testid="node-link-foreignOut"[^>]*><title>[^<]*<\/title><rect class="hit"[^>]*height="24"/);
+    expect(html).toMatch(/data-testid="strand-link-dispute-0"><g[^>]*><title>[^<]*<\/title><rect class="hit"[^>]*height="24"/);
+  });
+
+  it("colours a bridge by which bridge it is, and one the page does not know in grey", () => {
+    const html = render("not-opened");
+    expect(html).toMatch(/data-testid="strand-dispute-0"[^>]*><path d="[^"]*" class="strand[^"]*" stroke="var\(--o-0\)"/);
+    expect(html).toMatch(/data-testid="strand-dispute-4"[^>]*><path d="[^"]*" class="strand[^"]*" stroke="var\(--text-3\)"/);
+  });
+
+  it("draws the same case as stacked rows for a narrow panel: the escrow, each node, each leg's bridges with their links", () => {
+    const html = render("three-two-met");
+    expect(html).toContain('data-testid="case-stack"');
+    const stack = html.slice(html.indexOf('data-testid="case-stack"'));
+    for (const k of ["foreignOut", "homeIn", "court", "homeOut", "foreignIn"]) expect(stack).toContain(`data-testid="case-step-${k}"`);
+    for (const id of [0, 1, 2]) {
+      expect(stack).toContain(`data-testid="case-bridge-dispute-${id}"`);
+      expect(stack).toContain(`data-testid="case-bridge-ruling-${id}"`);
+    }
+    // the rule in body text, each bridge's state in words, its message linked once in the rows
+    expect(stack).toContain("Bridges · 2 of 3 must agree");
+    expect(stack).toMatch(/data-testid="case-bridge-ruling-0"[\s\S]*?waiting<\/span><\/li>/);
+    expect(stack.match(/https:\/\/testnet\.axelarscan\.io\/gmp\//g)).toHaveLength(2);
+    expect(stack).toContain('aria-label="Court case #221 on Kleros Court"');
+  });
+
   it("does not link a bridge on a leg not sent yet", () => {
     const html = render("one-waiting");
     expect(html).toContain('data-testid="strand-link-dispute-0"');
@@ -70,6 +101,8 @@ describe("CaseCircuit", () => {
     expect(html).not.toContain("strand-link-");
     expect(html).not.toContain("node-link-");
     expect(html).not.toContain("wait-");
+    expect(html).toMatch(/<svg[^>]*role="img"/);
+    expect(html).not.toContain('class="hit"');
   });
 });
 

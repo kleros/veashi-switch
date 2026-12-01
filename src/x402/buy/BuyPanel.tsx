@@ -53,19 +53,25 @@ export const BuyPanel: React.FC<{
   const busy = phase !== "idle";
   const unread = terms.state === "loading" ? "…" : "Unknown";
   const ready = offer.state === "ready" && !!wallet.address && wallet.onArc && funds !== "empty" && funds !== "unknown";
-  const why = !wallet.address
-    ? "Connect a wallet first."
+  // What the visitor still needs before paying, said with how paying works in one line: "Connect a wallet; then one
+  // free signature, no gas." A problem to fix first (an unread balance or offer) is the line on its own.
+  const next = !wallet.address
+    ? "Connect a wallet"
     : !wallet.onArc
-      ? "Switch your wallet to Arc Testnet first."
-      : funds === "unknown"
-        ? balance?.error
-          ? "Your balance could not be read. Read it again above."
-          : "Reading your balance."
+      ? "Switch your wallet to Arc Testnet"
+      : funds === "unknown" && !balance?.error
+        ? "Reading your balance"
         : funds === "empty"
-          ? `Your wallet needs at least ${usdc(price)}.`
-          : offer.state !== "ready"
-            ? "The merchant's offer has not loaded."
-            : null;
+          ? `Your wallet needs at least ${usdc(price)}`
+          : null;
+  const blocked =
+    funds === "unknown" && balance?.error
+      ? "Your balance could not be read. Read it again above."
+      : offer.state !== "ready"
+        ? "The merchant's offer has not loaded."
+        : null;
+  const line =
+    !error && next ? `${next}; then one free signature, no gas.` : ((!error && blocked) || "One free signature, no gas.");
   return (
     <Section aria-labelledby="buy-h" data-testid="buy-panel">
       <header>
@@ -258,16 +264,11 @@ export const BuyPanel: React.FC<{
           {busy ? (
             <Phases rows={buyPhaseRows(phase)} data-testid="buy-phases" />
           ) : (
-            <p data-testid="buy-explainer">One free signature, no gas.</p>
+            <p data-testid="buy-explainer">{line}</p>
           )}
           {error && (
             <p role="alert" className="err-line" data-testid="buy-error">
               {error}
-            </p>
-          )}
-          {!busy && !error && why && (
-            <p className="why" data-testid="buy-why">
-              {why}
             </p>
           )}
         </div>
@@ -344,6 +345,9 @@ const Offer = styled.div`
     padding: 16px 20px;
     border-radius: var(--r-lg);
     background: var(--surface-2);
+    a {
+      color: var(--blue-on-tint);
+    }
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px 24px;
     align-content: center;

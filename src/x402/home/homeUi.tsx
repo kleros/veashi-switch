@@ -162,7 +162,7 @@ export const OutButton = styled(OutLink)`
   padding: 8px 20px;
   border-radius: 3px;
   border: 1px solid ${({ theme }) => theme.klerosUIComponentsPrimaryBlue};
-  color: var(--blue);
+  color: var(--blue-on-tint); /* it sits on the tinted step cards */
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;

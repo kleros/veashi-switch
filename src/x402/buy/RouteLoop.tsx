@@ -1,8 +1,9 @@
-// The loop a disputed payment travels: on Arc it is paid and disputed, crosses to Arbitrum Sepolia over Axelar, the
-// court rules, and the ruling comes back to Arc where the money moves. Laid out as the design board's two chain panels
+// The loop a disputed payment travels: on Arc it is paid and disputed, crosses to Arbitrum Sepolia over its route's
+// bridges, the court rules, and the ruling comes back to Arc where the money moves. Laid out as the design board's two chain panels
 // on wide screens (a U: out along the top, down through the jurors, back along the bottom) and as a vertical list on
 // phones. Either one is in the page at a time (CSS), so a screen reader reads one list in loop order.
-// It assumes one bridge: one line per leg, labelled "over Axelar", with no threshold (see the redesign notes).
+// One line per leg, labelled "over bridges": it names no bridge, as a route can have several (Axelar, LayerZero,
+// CCTP v2, CCIP) and a dispute names its own; the payment page's case circuit draws each one.
 import React from "react";
 import styled, { css } from "styled-components";
 import { Icon } from "../../components/ui";
@@ -54,7 +55,7 @@ export const RouteLoop: React.FC<{
         <i className="line g1" aria-hidden="true" data-done={states[1] === "done" || states[1] === "now" || undefined} />
         <i className="line ax1 dashed" aria-hidden="true" />
         <span className="axelar top" aria-hidden="true">
-          over Axelar
+          over bridges
         </span>
         <i className="line g2" aria-hidden="true" />
         <i className="corner down" aria-hidden="true" />
@@ -62,7 +63,7 @@ export const RouteLoop: React.FC<{
         <i className="line g3 back" aria-hidden="true" />
         <i className="line ax2 dashed back" aria-hidden="true" />
         <span className="axelar bottom" aria-hidden="true">
-          over Axelar
+          over bridges
         </span>
         <i className="line g4 back" aria-hidden="true" />
       </Wide>
@@ -71,7 +72,7 @@ export const RouteLoop: React.FC<{
           <React.Fragment key={n.id}>
             {(i === 2 || i === 5) && (
               <li className="axelar" aria-hidden="true">
-                over Axelar
+                over bridges
               </li>
             )}
             <Node $state={states[i]} aria-label={name(i)}>

@@ -71,10 +71,11 @@ const Card = styled(Panel)<{ $tone: Tone }>`
     overflow-wrap: anywhere;
     min-width: 0;
   }
+  /* The countdown: its text in the text colour, as the tone on its own tint falls under 4.5:1 in the light theme. */
   .left {
     font-size: var(--fs-md);
     font-weight: 600;
-    color: var(--tone);
+    color: var(--text);
     background: var(--tone-bg);
     border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
     border-radius: 999px;

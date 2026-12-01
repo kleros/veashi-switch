@@ -13,7 +13,6 @@ import {
   arcAddressUrl,
   arcTxUrl,
   clockOf,
-  courtCaseUrl,
   feeFact,
   formatAgo,
   formatLeft,
@@ -22,7 +21,8 @@ import {
   type Viewer,
 } from "./model";
 
-// The payment's facts (price, where the money is, window, buyer, merchant, fee, case) and, once disputed, what the jurors open: the
+// The payment's facts (price, where the money is, window, buyer, merchant, fee; the court case is linked by the status
+// card and the case circuit) and, once disputed, what the jurors open: the
 // agreement folder (board C3's case summary, and "Jurors see").
 
 
@@ -126,8 +126,8 @@ export function windowFact(read: FollowRead): { label: string; text: string } {
 export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Viewer; wide: boolean }> = ({ read, hash, viewer, wide }) => {
   const copy = useCopy();
   const p = read.status.payment!;
-  const d = read.status.dispute;
-  const fee = feeFact(read);
+  // A disputed payment always has a fee row: while its transaction is not read yet, the row says so.
+  const fee = feeFact(read) ?? (wasDisputed(read.status) ? { text: "Not read yet" } : undefined);
   const usdc = amountOf(read.status);
   const windowRow = windowFact(read);
   return (
@@ -177,14 +177,6 @@ export const PaymentPanel: React.FC<{ read: FollowRead; hash: string; viewer: Vi
                   <Ext href={arcTxUrl(fee.refundTx.hash)}>Refund</Ext>
                 </>
               )}
-            </dd>
-          </div>
-        )}
-        {d?.caseNumber !== undefined && (
-          <div>
-            <dt>Court case</dt>
-            <dd>
-              <Ext href={courtCaseUrl(d.caseNumber)}>#{String(d.caseNumber)} in Kleros Court</Ext>
             </dd>
           </div>
         )}

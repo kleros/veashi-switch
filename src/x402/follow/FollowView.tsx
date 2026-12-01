@@ -7,7 +7,8 @@ import type { FolderView } from "./folder";
 import { NowCard } from "./NowCard";
 import { PathPanel } from "./PathPanel";
 import { Phases } from "./Phases";
-import { chainNow, isFailureStep, nowView, type FollowRead, type Viewer } from "./model";
+import { caseCircuit, slowCrossing } from "./caseCircuit";
+import { chainNow, isFailureStep, nowView, type FollowRead, type NowView, type Viewer } from "./model";
 
 // One payment, as read: the four steps, the answer, the dispute's circuit, the facts and the jurors' files. Presentational,
 // so the live page and the development preview of every state render the same thing.
@@ -42,7 +43,10 @@ export const FollowView: React.FC<{
   folder: { data?: FolderView; loading: boolean; refreshing?: boolean; onRetry?: () => void };
   fresh?: React.ReactNode;
 }> = ({ hash, read, viewer, clockMs, folder, fresh }) => {
-  const view = nowView(read, viewer);
+  // A crossing slower than usual: the card's one line says so and links the waiting bridges' messages.
+  const base = nowView(read, viewer);
+  const slow = slowCrossing(read, caseCircuit(read));
+  const view: NowView = slow ? { ...base, lede: slow.lede, links: [...base.links, ...slow.links] } : base;
   const p = read.status.payment;
   const secondsLeft = view.windowEnd !== undefined ? view.windowEnd - chainNow(read, clockMs) : undefined;
   const uri = p?.agreementURI ?? "";

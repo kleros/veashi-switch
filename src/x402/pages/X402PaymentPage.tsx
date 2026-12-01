@@ -83,7 +83,18 @@ const Fresh: React.FC<{
           Refresh failed at {clockTime(failedAt)}, showing the last read: {error}
         </span>
       )}
-      {read.linksError && <span className="stale">Some links could not be read: {read.linksError}</span>}
+      {/* The links read failed (a test network's RPC refused or timed out), not the visitor: say what is missing, and
+          when it is read again. A final payment is not read again by itself. */}
+      {read.linksError && (
+        <span className="stale" title={read.linksError} data-testid="x402-links-error">
+          {read.status.dispute ? "Links and bridges" : "Links"} not read yet: the test network did not answer.{" "}
+          {every ? (
+            `Trying again every ${every / 1000} s.`
+          ) : onReread ? (
+            <LibButton small variant="secondary" text="Read it again" type="button" onClick={onReread} />
+          ) : null}
+        </span>
+      )}
     </>
   );
 };
