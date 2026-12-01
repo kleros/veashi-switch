@@ -41,7 +41,7 @@
       "foreign": {
         "chainId": 5042002,
         "name": "Arc Testnet",
-        "rpcUrl": "https://rpc.testnet.arc.network",
+        "rpcUrl": "https://rpc.testnet.arc.io",
         "explorerUrl": "https://explorer.testnet.arc.io",
         "nativeCurrency": { "name": "USDC", "symbol": "USDC", "decimals": 18 },
         "logRange": 10000,
