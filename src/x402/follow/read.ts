@@ -23,7 +23,7 @@ import {
   topicsOf,
 } from "./abi";
 import { blockAtOrBefore, chunks, type BlockInfo, type BlockSource } from "./blocks";
-import { storedBy } from "./bridges";
+import { storedBy, unnamedDefault, type GatewayBridges } from "./bridges";
 import { noTxs, type CourtRead, type DisputeTxs, type PaymentTxs, type TxRef } from "./model";
 
 /** rpc.testnet.arc.io answers eth_getLogs over fewer than 10,000 blocks. */
@@ -264,6 +264,27 @@ async function providerOf(reporter: Address): Promise<string> {
 
 const unique = (addresses: Address[]) => [...new Map(addresses.map((a) => [a.toLowerCase(), a])).values()];
 
+/**
+ * The ForeignGateway's bridges for a dispute opened now: its default selection, then every oracle with its enabled flag
+ * and its reporter's name, as the lightbulb pages read a route's oracles (src/data/chain.ts). One call after another,
+ * all at one block, so a change of the default between two calls cannot mix the old selection with the new flags.
+ * A bridge of the default whose name did not come back fails the read (unnamedDefault): the page offers to read again.
+ */
+export async function readGatewayBridges(): Promise<GatewayBridges> {
+  const read = { address: foreignGateway, abi: foreignGatewayReadAbi, blockNumber: await arcClient.getBlockNumber() } as const;
+  const defaults = await arcClient.readContract({ ...read, functionName: "getDefaultOracles" });
+  const count = Number(await arcClient.readContract({ ...read, functionName: "oracleCount" }));
+  const oracles: GatewayBridges["oracles"] = [];
+  for (let id = 0; id < count; id++) {
+    const [reporter, , , enabled] = await arcClient.readContract({ ...read, functionName: "oracles", args: [BigInt(id)] });
+    oracles.push({ id, provider: await providerOf(reporter), enabled });
+  }
+  const out = { oracles, defaults: { ids: defaults.oracleIDs.map(Number), threshold: Number(defaults.threshold) } };
+  const unnamed = unnamedDefault(out);
+  if (unnamed !== undefined) throw new Error(`The name of bridge ${unnamed} could not be read.`);
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The links
 
@@ -503,20 +524,63 @@ export async function readStatus(hash: Hex): Promise<StatusRead> {
 
 const lastTxs = new Map<string, PaymentTxs>();
 
+/** A links read under way, by payment: a page that polls faster than a cold read ends shares it (readCaseLinks). */
+const caseLinksRuns = new Map<string, Promise<{ txs: PaymentTxs; linksError?: string }>>();
+
+/**
+ * The links for a status a page read itself (the buy page polls the reader on its own): what `readLinks` gives the
+ * payment page, without a second status read. The reads start where that page's own start (`start`, its paymentRange)
+ * when it found both, else at the payment's authorization (anchorOf). The page's start is not kept as the payment's
+ * anchor: it carries no authorization link, which the payment page shows. While a read for the payment is under way,
+ * a new call shares it, and so gets the links for the status the earlier call was given; the next call reads again.
+ * Never throws: a failure is said in `linksError`, and the links read before are kept.
+ */
+export function readCaseLinks(
+  hash: Hex,
+  status: KlerosX402PaymentStatus,
+  start?: { fromBlock?: bigint; homeFromBlock?: bigint },
+): Promise<{ txs: PaymentTxs; linksError?: string }> {
+  const key = hash.toLowerCase();
+  const running = caseLinksRuns.get(key);
+  if (running) return running;
+  const run = (async () => {
+    const own = anchors.get(key);
+    const anchor: Anchor | undefined =
+      own ??
+      (start?.fromBlock !== undefined && start.homeFromBlock !== undefined
+        ? { fromBlock: start.fromBlock, homeFromBlock: start.homeFromBlock }
+        : undefined);
+    if (anchor) return linksFrom(hash, anchor, status);
+    if (!status.payment) return { txs: noTxs() };
+    try {
+      return linksFrom(hash, await anchorOf(hash, BigInt(status.payment.paymentInfo.preApprovalExpiry)), status);
+    } catch (e) {
+      return { txs: lastTxs.get(key) ?? noTxs(), linksError: plainError(e) };
+    }
+  })().finally(() => caseLinksRuns.delete(key));
+  caseLinksRuns.set(key, run);
+  return run;
+}
+
 /**
  * The transactions behind the steps of a payment `readStatus` found. Never throws: a failure keeps the links read
  * before (transactions never change) and says why.
  */
 export async function readLinks(hash: Hex, status: KlerosX402PaymentStatus): Promise<{ txs: PaymentTxs; linksError?: string }> {
-  const key = hash.toLowerCase();
-  const anchor = anchors.get(key);
+  const anchor = anchors.get(hash.toLowerCase());
   if (!anchor) return { txs: noTxs() };
+  return linksFrom(hash, anchor, status);
+}
+
+async function linksFrom(hash: Hex, anchor: Anchor, status: KlerosX402PaymentStatus): Promise<{ txs: PaymentTxs; linksError?: string }> {
+  const key = hash.toLowerCase();
   try {
     const txs = await readTxs(hash, anchor, status);
     lastTxs.set(key, txs);
     return { txs };
   } catch (e) {
-    const kept = lastTxs.get(key) ?? { ...noTxs(), ...(anchor.authorized && { authorized: anchor.authorized }) };
+    // The links kept may come from the buy page's read (readCaseLinks), which starts without the authorization.
+    const kept = { ...(lastTxs.get(key) ?? noTxs()), ...(anchor.authorized && { authorized: anchor.authorized }) };
     return { txs: kept, linksError: plainError(e) };
   }
 }

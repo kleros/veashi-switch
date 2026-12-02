@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { circuitConnectors } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, messageLink, storedBy, cctpWait, type BridgeFacts } from "./bridges";
-import { caseCircuit, SLOW_CROSSING_S, slowCrossing, type CaseCircuitView } from "./caseCircuit";
-import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
+import {
+  bridgeKind,
+  bridgeName,
+  messageLink,
+  storedBy,
+  cctpWait,
+  defaultBridgeFacts,
+  gatewayBridgeRows,
+  unnamedDefault,
+  type BridgeFacts,
+  type GatewayBridges,
+} from "./bridges";
+import { caseCircuit, previewCircuit, SLOW_CROSSING_S, slowCrossing, type CaseCircuitView } from "./caseCircuit";
+import { CIRCUIT_FIXTURES, GATEWAY_FIXTURES } from "./dev/circuitFixtures";
 import { FIXTURES, NOW, type FixtureName } from "./fixtures";
 import type { DisputeTxs, FollowRead } from "./model";
 
@@ -338,5 +349,106 @@ describe("the case circuit", () => {
       expect(v.model.dispute.caption.length).toBeLessThanOrEqual(18);
       expect(v.model.ruling.caption.length).toBeLessThanOrEqual(18);
     }
+  });
+});
+
+describe("the preview before a dispute", () => {
+  const today = GATEWAY_FIXTURES["arc-today"].gateway;
+  const strandIds = (v: CaseCircuitView) => v.model.oracles.map((o) => o.id);
+
+  it("draws one strand per bridge in the default selection, named, with its rule on both legs", () => {
+    const v = previewCircuit(today, "0.01 USDC");
+    expect(v.model.oracles).toEqual([{ id: 1, name: "CCTP v2" }]);
+    expect(v.model.selected).toEqual([1]);
+    expect(v.model.threshold).toBe(1);
+    expect(v.model.dispute.caption).toBe("1 of 1 must agree");
+    expect(v.model.ruling.caption).toBe("1 of 1 must agree");
+    expect(v.dispute.strands.map((s) => s.kind)).toEqual(["cctp"]);
+    expect(v.ruling.strands.map((s) => s.name)).toEqual(["CCTP v2"]);
+    const two = previewCircuit(GATEWAY_FIXTURES["two-of-three"].gateway, "0.01 USDC");
+    expect(two.model.oracles.map((o) => o.name)).toEqual(["Axelar", "LayerZero", "CCTP v2"]);
+    expect(two.model.dispute.caption).toBe("2 of 3 must agree");
+  });
+
+  it("claims nothing has happened: no node state, no count, no link, the amount held", () => {
+    const v = previewCircuit(today, "0.01 USDC");
+    expect(v.preview).toBe(true);
+    expect(v.model.schematic).toBe(true);
+    expect(Object.values(v.model.nodes)).toEqual(["idle", "idle", "idle", "idle", "idle"]);
+    expect(v.model.dispute.status).toBe("ready");
+    expect(v.model.dispute.attested).toBe(0);
+    expect(v.model.dispute.oracles).toEqual({ 1: "ready" });
+    expect(Object.values(v.nodes).every((n) => n?.note === "" && !n.link)).toBe(true);
+    expect(Object.values(v.strands.dispute).every((s) => s.href === undefined)).toBe(true);
+    // what the escrow would do: nothing is paid yet, so not "held in escrow" as a state
+    expect(v.escrow).toEqual({ state: "held", amount: "0.01 USDC", label: "Held until the ruling" });
+    // its first node names an event, as the others do, not an instruction to click
+    expect(v.model.titles.foreignOut).toBe("Dispute sent");
+    expect(v.desc).toContain("over the bridges (CCTP v2; 1 must agree)");
+    // the arrows still run the whole way: out, through the court, and back over the same strand
+    const strands = circuitConnectors(v.model).filter((c) => c.kind === "strand");
+    expect(strands.map((c) => c.kind === "strand" && c.leg)).toEqual(expect.arrayContaining(["dispute", "ruling"]));
+  });
+
+  it("draws one neutral strand, off, while the gateway is read, when its read failed, or with no default", () => {
+    const reading = previewCircuit(undefined, "0.01 USDC");
+    expect(reading.model.selected).toEqual([]);
+    expect(reading.dispute.strands).toEqual([]);
+    expect(reading.model.dispute.caption).toBe("Reading bridges…");
+    expect(previewCircuit(undefined, "0.01 USDC", true).model.dispute.caption).toBe("Bridges not read");
+    const none = previewCircuit({ ...today, defaults: { ids: [], threshold: 0 } }, "0.01 USDC");
+    expect(none.model.dispute.caption).toBe("No default bridges");
+    expect(strandIds(none)).toEqual(strandIds(reading));
+  });
+
+  it("keeps its words short enough for their boxes", () => {
+    for (const v of [
+      previewCircuit(today, "0.01 USDC"),
+      previewCircuit(GATEWAY_FIXTURES["two-of-three"].gateway, "0.01 USDC"),
+      previewCircuit(undefined, "0.01 USDC"),
+      previewCircuit({ ...today, defaults: { ids: [], threshold: 0 } }, "0.01 USDC"),
+    ]) {
+      for (const t of Object.values(v.model.titles)) expect(t.length).toBeLessThanOrEqual(16);
+      for (const s of Object.values(v.model.sub)) expect(s.length).toBeLessThanOrEqual(22);
+      expect(v.model.dispute.caption.length).toBeLessThanOrEqual(18);
+      expect(`${v.desc} ${v.label}`).not.toMatch(/—/);
+    }
+  });
+});
+
+describe("the gateway's bridges", () => {
+  const today = GATEWAY_FIXTURES["arc-today"].gateway;
+
+  it("says what each bridge on the gateway does for a dispute opened now", () => {
+    expect(gatewayBridgeRows(today)).toEqual([
+      { id: 0, name: "Axelar", kind: "axelar", use: "standby" },
+      { id: 1, name: "CCTP v2", kind: "cctp", use: "default" },
+      { id: 2, name: "LayerZero", kind: "layerzero", use: "disabled" },
+    ]);
+    // disabled wins over the default: such a bridge takes no dispute
+    const g: GatewayBridges = { oracles: [{ id: 0, provider: "axelar", enabled: false }], defaults: { ids: [0], threshold: 1 } };
+    expect(gatewayBridgeRows(g)[0].use).toBe("disabled");
+  });
+
+  it("fails the read only for a bridge of the default whose name did not come back", () => {
+    expect(unnamedDefault(today)).toBeUndefined();
+    // LayerZero's name missing: switched off, it carries no new dispute, so it is listed as "Bridge #2"
+    const offUnnamed: GatewayBridges = { ...today, oracles: today.oracles.map((o) => (o.id === 2 ? { ...o, provider: "" } : o)) };
+    expect(unnamedDefault(offUnnamed)).toBeUndefined();
+    expect(gatewayBridgeRows(offUnnamed)[2]).toMatchObject({ name: "Bridge #2", use: "disabled" });
+    // CCTP v2's missing: the strand new disputes take cannot be named, so the read fails and the page offers it again
+    const defaultUnnamed: GatewayBridges = { ...today, oracles: today.oracles.map((o) => (o.id === 1 ? { ...o, provider: "" } : o)) };
+    expect(unnamedDefault(defaultUnnamed)).toBe(1);
+    // a default naming an oracle the list does not hold is no better
+    expect(unnamedDefault({ ...today, defaults: { ids: [7], threshold: 1 } })).toBe(7);
+  });
+
+  it("gives Circle's wait from the default selection only, not from every bridge on the gateway", () => {
+    const facts = defaultBridgeFacts(today);
+    expect(facts).toEqual({ threshold: 1, oracles: [{ id: 1, provider: "cctp" }], out: {}, back: {} });
+    expect(cctpWait(facts, "arc")).toMatch(/within a minute/);
+    expect(cctpWait(facts, "arbitrum")).toMatch(/about 20 minutes/);
+    const axelar: GatewayBridges = { ...today, defaults: { ids: [0], threshold: 1 } };
+    expect(cctpWait(defaultBridgeFacts(axelar), "arc")).toBeUndefined();
   });
 });

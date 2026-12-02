@@ -298,6 +298,11 @@ export interface CircuitSkin {
   waitMark?: boolean;
   /** A strand's colour by its oracle, in place of the lightbulb's colour by oracle ID. */
   color?: (oracleId: number) => string;
+  /**
+   * Draw a strand not sent yet as faint on the top leg as on the bottom one: for a preview, where neither leg is about
+   * to go (the lightbulb's Request preview draws its top leg brighter, as the next to be sent).
+   */
+  evenReady?: boolean;
 }
 
 /** A strand's colour: the skin's, else the lightbulb's by oracle ID. */
@@ -430,7 +435,12 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
         const own = selected ? skin?.strand?.(name, o.id) : undefined;
         return (
           <g key={o.id} data-testid={`strand-${name}-${o.id}`} data-state={st}>
-            <path d={d} className={`strand ${st}`} stroke={color} opacity={strandOpacity(st, name, L.status)} />
+            <path
+              d={d}
+              className={`strand ${st}`}
+              stroke={color}
+              opacity={skin?.evenReady && st === "ready" ? strandOpacity("ready", "ruling", "ready") : strandOpacity(st, name, L.status)}
+            />
             {st === "pending" && <path d={d} className="pulse" stroke={color} />}
             {wrap(
               own,
@@ -480,7 +490,7 @@ function Leg({ name, model, L, skin }: { name: LegName; model: CircuitModel; L: 
               {model.schematic ? k : met ? "✓" : L.attested}
             </text>
             <text x={jx} y={y + 15} textAnchor="middle" className="t-tiny">
-              {model.schematic ? "agree" : `of ${k}`}
+              {model.schematic ? "needed" : `of ${k}`}
             </text>
           </>
         ) : (

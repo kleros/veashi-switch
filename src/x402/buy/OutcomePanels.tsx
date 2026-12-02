@@ -1,54 +1,37 @@
-// Steps 3 and 4. The Court step says where the dispute is on its loop and links the payment page (lane 3), which
-// follows every transaction of the case; the Payout step says who got the money and how it got there.
+// Steps 3 and 4. The Court step draws the case as the payment page does (its circuit: each bridge on each leg, live)
+// and links that page (lane 3), which follows every transaction of the case; the Payout step says who got the money and
+// how it got there.
 import React from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import type { Hex } from "viem";
 import type { KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { ButtonLink, Callout, Icon } from "../../components/ui";
-import { caseLine, loopProgress, type LocalMove, type Payout } from "./model";
+import { Loader } from "../../components/Loader";
+import type { CaseCircuitView } from "../follow/caseCircuit";
+import { CaseCircuit } from "../follow/CaseCircuit";
+import { caseLine, type LocalMove, type Payout } from "./model";
 import { Ext, Facts, ipfsLink, Section, TxLink } from "./parts";
-import { RouteLoop } from "./RouteLoop";
 
 export const paymentPath = (hash: Hex) => `/x402/payment/${hash}`;
-
-/**
- * The figure under each node of the loop, from what is known live; "" where the title says it all. Before a dispute
- * the fee, court and jurors are in the terms list above the loop; once paid, the loop says what this case got.
- */
-export function loopSubs(o: {
-  amount: string;
-  fee: string | null;
-  court: bigint | null;
-  jurors: bigint | null;
-  caseNumber?: bigint;
-  /** The dispute was sent: its fee is paid, so the node speaks in the past. */
-  disputed?: boolean;
-}) {
-  const court = o.court !== null ? `Kleros court ${o.court}` : "Kleros Court";
-  return [
-    `${o.amount} held`,
-    o.disputed ? `you paid ${o.fee ?? "the court fee"}` : "",
-    o.caseNumber !== undefined ? `case ${o.caseNumber}${o.court !== null ? `, court ${o.court}` : ""}` : o.disputed ? court : "",
-    o.disputed && o.jurors !== null ? `${o.jurors} jurors` : "",
-    "",
-    "",
-    "you or the merchant",
-  ];
-}
 
 export const CourtPanel: React.FC<{
   paymentHash: Hex;
   status: KlerosX402PaymentStatus | undefined;
   local: LocalMove;
   amount: string;
+  /** The fee the dispute paid, once known (courtCase): Arc's record, or this browser's confirmed dispute. */
   fee: string | null;
-  court: bigint | null;
-  jurors: bigint | null;
-}> = ({ paymentHash, status, local, amount, fee, court, jurors }) => {
+  /**
+   * The case as the payment page draws it (caseCircuit), from this page's status read and the case's links; null while
+   * Arc does not show the dispute yet (this browser just sent it).
+   */
+  circuit: CaseCircuitView | null;
+  /** The links read failed: the circuit's bridges may be missing or behind. */
+  linksError?: string;
+}> = ({ paymentHash, status, local, amount, fee, circuit, linksError }) => {
   const d = status?.dispute;
   const step = d?.step;
-  const progress = loopProgress(step ?? "sent");
   const folder = status?.payment?.agreementURI;
   const disputeTx = local?.kind === "disputed" ? local.hash : undefined;
   const failing = step === "creation-failed" || step === "failure-received" || step === "reopened";
@@ -70,10 +53,18 @@ export const CourtPanel: React.FC<{
           <p>Juror part of the fee: refundable, no button here yet. Bridge part: not returned.</p>
         </Callout>
       )}
-      <RouteLoop
-        progress={progress}
-        subs={loopSubs({ amount, fee, court, jurors, caseNumber: d?.caseNumber, disputed: true })}
-      />
+      {circuit ? (
+        <CaseCircuit view={circuit} />
+      ) : (
+        <Loader label="Reading the dispute on Arc…" data-testid="case-circuit-loading" />
+      )}
+      {/* As the payment page says it: the links read failed (a test network's RPC refused or timed out), not the
+          visitor. The page reads again with its next status read. */}
+      {circuit && linksError && (
+        <p className="why" data-testid="case-links-error">
+          Links and bridges not read yet: the test network did not answer. The page tries again on its own.
+        </p>
+      )}
       <Facts $min={220} data-testid="case-facts">
         <div>
           <dt>Court case</dt>
@@ -89,6 +80,12 @@ export const CourtPanel: React.FC<{
           <dt>In escrow, waiting</dt>
           <dd>{amount}</dd>
         </div>
+        {fee && (
+          <div>
+            <dt>Dispute fee</dt>
+            <dd>You paid {fee}</dd>
+          </div>
+        )}
         <div>
           <dt>Dispute</dt>
           <dd>

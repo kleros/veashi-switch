@@ -16,6 +16,7 @@ import { disputeFundsFor, fundsFor, readBalance, readDisputeTerms, type DisputeT
 import { checkFile, readAgreement } from "../buy/hash";
 import {
   caseShort,
+  courtCase,
   formatDuration,
   offeredMoves,
   payoutOf,
@@ -23,16 +24,18 @@ import {
   stepOf,
   type LocalMove,
 } from "../buy/model";
-import { CourtPanel, loopSubs, PayoutPanel } from "../buy/OutcomePanels";
-import { Section, Steps, TxLink, type StepNotes } from "../buy/parts";
+import { CourtPanel, PayoutPanel } from "../buy/OutcomePanels";
+import { Steps, TxLink, type StepNotes } from "../buy/parts";
 import { paymentRange } from "../buy/range";
-import { RouteLoop } from "../buy/RouteLoop";
+import { RoutePreview } from "../buy/RoutePreview";
 import { fetchOffer, SHOP_PATHS, ShopError, shopUrl, type ShopOffer } from "../buy/shop";
 import { x402Signer } from "../buy/signer";
 import { browserStore, type BuyStore, type PaymentRecord } from "../buy/store";
 import { useArcWallet, type ArcWallet } from "../buy/useArcWallet";
 import { useMoves } from "../buy/useMoves";
 import { firstLine, isWalletRefusal } from "../buy/walletErrors";
+import { readGatewayBridges } from "../follow/read";
+import { useCaseRead } from "../follow/useFollow";
 
 // Buy a test picture: the guided flow of the x402 demo (design boards R2-Buy-step1, C2-C4). Step 1 buys; then the
 // page is about one payment, `?payment=<hash>`, so a reload or a shared link comes back to it: check the file, release
@@ -192,7 +195,14 @@ const BuyStep: React.FC<{
   const navigate = useNavigate();
   const [phase, setPhase] = useState<BuyPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const t = terms.state === "ready" ? terms.value : null;
+  // The gateway's bridges for the preview, read once; a failed read is worded as the terms' is.
+  const [bridges, retryBridges] = useLoad(
+    () =>
+      readGatewayBridges().catch((e: unknown) => {
+        throw new Error(plainError(e));
+      }),
+    [],
+  );
   const price = offer.state === "ready" ? offer.value.priceUnits : X402.priceUnits;
 
   const buy = async () => {
@@ -247,23 +257,7 @@ const BuyStep: React.FC<{
           onRetryOffer={retryOffer}
           onRetryTerms={retryTerms}
         />
-        <Section aria-labelledby="route-h" data-testid="route-preview">
-          <header>
-            <div>
-              <h2 id="route-h">Where a dispute goes</h2>
-              <p>No dispute: the merchant collects once the window closes.</p>
-            </div>
-          </header>
-          <RouteLoop
-            progress={null}
-            subs={loopSubs({
-              amount: usdc(price),
-              fee: t ? nativeUsdc(t.arbitrationCost) : null,
-              court: t?.court ?? null,
-              jurors: t?.jurors ?? null,
-            })}
-          />
-        </Section>
+        <RoutePreview amount={usdc(price)} bridges={bridges} onRetry={retryBridges} />
       </Stack>
     </>
   );
@@ -436,7 +430,8 @@ const PaymentFlow: React.FC<{
   const signedAmount = record?.receipt ? BigInt(record.receipt.paymentInfo.maxAmount) : X402.priceUnits;
   const amountUnits = status?.payment?.authorizedAmount ?? signedAmount;
   const amount = usdc(amountUnits);
-  // The fee a dispute from this page paid, as confirmed; else the current quote.
+  // The fee a dispute from this page paid, as confirmed; else the current quote. For the Payout step only: the Court
+  // step shows a fee only once it is known to be paid (courtCase).
   const feeWei = local?.kind === "disputed" && local.fee !== undefined ? local.fee : terms?.arbitrationCost;
   const fee = feeWei !== undefined ? nativeUsdc(feeWei) : null;
   const hasFiles = !!record?.agreement && !!record?.delivered;
@@ -445,6 +440,9 @@ const PaymentFlow: React.FC<{
   if (offered.open && noFile && offered.reason?.startsWith("This browser does not hold"))
     offered.reason = "The merchant sent no file for this payment, so this page cannot open a dispute for it.";
   const step = stepOf(status, local);
+  // While the case is in court: its circuit as the payment page draws it, from this page's own status reads (the links
+  // read from where those start, `range`), and the fee its dispute paid.
+  const court = courtCase(useCaseRead(paymentHash, status, read.readAt, step === 3, range ?? undefined), local);
   const payout = payoutOf(status, local, amount);
   const settled = status?.stage === "settled";
   const found = !!status && status.stage !== "not-found";
@@ -514,9 +512,9 @@ const PaymentFlow: React.FC<{
             status={status}
             local={local}
             amount={amount}
-            fee={fee}
-            court={terms?.court ?? null}
-            jurors={terms?.jurors ?? null}
+            fee={court.feeWei !== undefined ? nativeUsdc(court.feeWei) : null}
+            circuit={court.circuit}
+            linksError={court.linksError}
           />
         )}
         {status && step === 4 && (

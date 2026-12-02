@@ -1,11 +1,13 @@
 // The buy flow's state, as pure functions of what the chain says (the SDK reader's `status`) and what this browser
 // did: which of the four steps the visitor is on, whether release and dispute are offered, how long the window has
-// left on the chain's clock, where a dispute is on the loop, and how a settled payment ended.
+// left on the chain's clock, what the case is doing in a line and on its circuit, and how a settled payment ended.
 import type { Address, Hex } from "viem";
 import { isAddressEqual } from "viem";
 import type { KlerosX402DisputeStep, KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { formatAmount } from "../../components/format";
 import { X402 } from "../config";
+import { caseCircuit, type CaseCircuitView } from "../follow/caseCircuit";
+import { latestDisputeTxs, type FollowRead } from "../follow/model";
 
 export type BuyStep = 1 | 2 | 3 | 4;
 
@@ -92,52 +94,6 @@ export function offeredMoves(
   return { open, release: true, dispute: true, reason: null };
 }
 
-/** The loop a dispute travels, in order. Arc holds 0, 1, 5, 6; Arbitrum Sepolia 2, 3, 4. */
-export const LOOP = [
-  { id: "pay", title: "Pay into escrow", chain: "arc" },
-  { id: "sent", title: "Dispute sent", chain: "arc" },
-  { id: "court", title: "Case opens", chain: "arb" },
-  { id: "jurors", title: "Jurors decide", chain: "arb" },
-  { id: "back", title: "Ruling sent", chain: "arb" },
-  { id: "arrives", title: "Ruling arrives", chain: "arc" },
-  { id: "money", title: "Money moves", chain: "arc" },
-] as const;
-
-export interface LoopProgress {
-  /** Nodes before this index are done. */
-  done: number;
-  /** The node being worked on now, if any. */
-  current: number | null;
-  /** The node where the path stopped (the court could not open the case). */
-  failed: number | null;
-}
-
-/** Where a dispute is on the loop, from the reader's step. No dispute: only the payment is done. */
-export function loopProgress(step: KlerosX402DisputeStep | undefined): LoopProgress {
-  switch (step) {
-    case undefined:
-      return { done: 1, current: null, failed: null };
-    case "sent":
-      // crossing over the bridges, between "Dispute sent" and the court: no node is being worked on yet
-      return { done: 2, current: null, failed: null };
-    case "delivered":
-      return { done: 2, current: 2, failed: null };
-    case "case-open":
-      return { done: 3, current: 3, failed: null };
-    case "ruled":
-      return { done: 4, current: 4, failed: null };
-    case "ruling-received":
-    case "settlement-deferred":
-      return { done: 6, current: 6, failed: null };
-    case "executed":
-      return { done: 7, current: null, failed: null };
-    case "creation-failed":
-    case "failure-received":
-    case "reopened":
-      return { done: 2, current: null, failed: 2 };
-  }
-}
-
 /** One line on where the case is now, for the Court step. */
 /** The case in a few words, for the page's status line. */
 export function caseShort(step: KlerosX402DisputeStep | undefined): string {
@@ -185,6 +141,27 @@ export function caseLine(step: KlerosX402DisputeStep | undefined): string {
     case "reopened":
       return "The payment is open to a new dispute again, for a short window.";
   }
+}
+
+/**
+ * The Court step's case, from this page's status and the case's links (useCaseRead): its circuit as the payment page
+ * draws it, and the fee its dispute paid. The fee is the one Arc recorded, else the one this browser's dispute confirmed;
+ * never today's quote, which differs for a dispute opened under other bridges. A dispute this browser just sent that Arc
+ * does not show yet (the status still names the one before it, or none) gets no circuit, so the old dispute is not drawn.
+ */
+export function courtCase(
+  read: FollowRead | undefined,
+  local: LocalMove,
+): { circuit: CaseCircuitView | null; feeWei?: bigint; linksError?: string } {
+  const localFee = local?.kind === "disputed" ? local.fee : undefined;
+  const fresh = local?.kind !== "disputed" || read?.status.dispute?.disputeID === local.disputeID;
+  if (!read || !fresh) return { circuit: null, ...(localFee !== undefined && { feeWei: localFee }) };
+  const feeWei = latestDisputeTxs(read)?.fee ?? localFee;
+  return {
+    circuit: caseCircuit(read),
+    ...(feeWei !== undefined && { feeWei }),
+    ...(read.linksError && { linksError: read.linksError }),
+  };
 }
 
 export interface Payout {

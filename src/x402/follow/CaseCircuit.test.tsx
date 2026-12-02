@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Circuit } from "../../components/Circuit";
 import { previewModel } from "../../components/circuitModel";
-import { caseCircuit } from "./caseCircuit";
+import { caseCircuit, previewCircuit } from "./caseCircuit";
 import { CaseCircuit } from "./CaseCircuit";
-import { CIRCUIT_FIXTURES } from "./dev/circuitFixtures";
+import { CIRCUIT_FIXTURES, GATEWAY_FIXTURES } from "./dev/circuitFixtures";
 import { PathPanel } from "./PathPanel";
 import { FIXTURES } from "./fixtures";
 
@@ -79,11 +79,39 @@ describe("CaseCircuit", () => {
       expect(stack).toContain(`data-testid="case-bridge-dispute-${id}"`);
       expect(stack).toContain(`data-testid="case-bridge-ruling-${id}"`);
     }
-    // the rule in body text, each bridge's state in words, its message linked once in the rows
-    expect(stack).toContain("Bridges · 2 of 3 must agree");
+    // the way and the rule in body text, each bridge's state in words, its message linked once in the rows
+    expect(stack).toContain("Dispute to Arbitrum · 2 of 3 must agree");
+    expect(stack).toContain("Ruling back to Arc · 2 of 3 must agree");
     expect(stack).toMatch(/data-testid="case-bridge-ruling-0"[\s\S]*?waiting<\/span><\/li>/);
     expect(stack.match(/https:\/\/testnet\.axelarscan\.io\/gmp\//g)).toHaveLength(2);
     expect(stack).toContain('aria-label="Court case #221 on Kleros Court"');
+  });
+
+  it("draws the preview with no state anywhere: no node words, no bridge words, a schematic junction", () => {
+    const html = renderToStaticMarkup(<CaseCircuit view={previewCircuit(GATEWAY_FIXTURES["arc-today"].gateway, "0.01 USDC")} />);
+    expect(html).toContain('data-testid="strand-dispute-1" data-state="ready"');
+    expect(html).toMatch(/data-testid="junction-dispute"[^>]*>[\s\S]*?>1<\/text>[\s\S]*?>needed<\/text>/);
+    expect(html).toMatch(/stroke="var\(--o-2\)"/); // CCTP v2's colour, as on the payment page
+    // neither leg is under way: both strands equally faint, not the top one brighter as on the lightbulb's preview
+    const opacity = (leg: string) => html.match(new RegExp(`data-testid="strand-${leg}-1"[^>]*><path [^>]*opacity="([0-9.]+)"`))?.[1];
+    expect(opacity("dispute")).toBeDefined();
+    expect(opacity("dispute")).toBe(opacity("ruling"));
+    const stack = html.slice(html.indexOf('data-testid="case-stack"'));
+    expect(stack).toContain('data-testid="case-bridge-dispute-1"');
+    expect(stack).toContain("Dispute to Arbitrum · 1 of 1 must agree");
+    expect(stack).toContain("Ruling back to Arc · 1 of 1 must agree");
+    expect(stack).not.toMatch(/not sent|not yet|in progress/);
+    // each step's mark is a plain dot, with no ring state and no icon in it
+    expect(stack.match(/class="step idle preview"/g)).toHaveLength(5);
+    expect(stack).not.toMatch(/class="mark"[^>]*><svg/);
+    expect(html).not.toContain("<a ");
+  });
+
+  it("names the failure's way back in the rows when the court could not open the case", () => {
+    const html = render("not-opened");
+    const stack = html.slice(html.indexOf('data-testid="case-stack"'));
+    expect(stack).toContain("Failure back to Arc · ");
+    expect(stack).not.toContain(" preview");
   });
 
   it("does not link a bridge on a leg not sent yet", () => {

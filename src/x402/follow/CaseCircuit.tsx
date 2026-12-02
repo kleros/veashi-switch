@@ -11,7 +11,9 @@ import { CHAINS, type CaseCircuitView, type CaseLeg, type CaseStrand, type Escro
 // escrow holds the money and open once it paid out, beside the amount and its state. Where the panel is too narrow for
 // the circuit without scrolling it sideways (a phone), the same view is drawn as stacked rows instead: the escrow, then
 // each node and each leg's bridges in the order the case travels. One of the two is shown at a time (a media
-// query), so a screen reader reads one, with every link once.
+// query), so a screen reader reads one, with every link once. The buy page also draws it before any dispute
+// (previewCircuit): the gateway's default bridges, nothing in progress, no states in the rows, and a plain dot for each
+// step's mark.
 
 const TONE: Record<EscrowView["state"], string> = {
   held: "var(--purple-2)",
@@ -22,7 +24,7 @@ const TONE: Record<EscrowView["state"], string> = {
 };
 
 /** A bridge's colour, by which bridge it is; one the page does not know is grey, a colour no known bridge uses. */
-const KIND_COLOR: Record<BridgeKind, string> = {
+export const KIND_COLOR: Record<BridgeKind, string> = {
   axelar: "var(--o-0)",
   layerzero: "var(--o-1)",
   cctp: "var(--o-2)",
@@ -173,6 +175,14 @@ const Stack = styled.div`
     background: var(--err);
     border-color: var(--err);
   }
+  /* In a preview nothing has a state: a small solid dot per step, read as a route and not as a ring to tap. */
+  .step.preview .mark {
+    width: 10px;
+    height: 10px;
+    justify-self: center;
+    border: none;
+    background: var(--text-3);
+  }
   .step b {
     display: block;
     font-weight: 600;
@@ -255,8 +265,9 @@ const STATE_WORD: Record<NodeState, string> = { done: "done", active: "in progre
 
 const ORDER: (NodeKey | "dispute" | "ruling")[] = ["foreignOut", "dispute", "homeIn", "court", "homeOut", "ruling", "foreignIn"];
 
-const BridgeRow: React.FC<{ s: CaseStrand; leg: "dispute" | "ruling"; title?: string }> = ({ s, leg, title }) => (
-  <li className="bridge" data-word={s.word} data-testid={`case-bridge-${leg}-${s.id}`}>
+/** A bridge on a leg; in a preview, its name alone. */
+const BridgeRow: React.FC<{ s: CaseStrand; leg: "dispute" | "ruling"; title?: string; preview?: boolean }> = ({ s, leg, title, preview }) => (
+  <li className="bridge" data-word={preview ? undefined : s.word} data-testid={`case-bridge-${leg}-${s.id}`}>
     <span className="dot" style={{ background: KIND_COLOR[s.kind] }} aria-hidden="true" />
     {s.link ? (
       <a href={s.link.href} target="_blank" rel="noreferrer" aria-label={title}>
@@ -266,26 +277,30 @@ const BridgeRow: React.FC<{ s: CaseStrand; leg: "dispute" | "ruling"; title?: st
     ) : (
       <span>{s.name}</span>
     )}
-    <span className="word">
-      {s.word === "delivered" ? <Icon.check aria-hidden="true" /> : s.word === "waiting" ? <Icon.clock aria-hidden="true" /> : null}
-      {s.word}
-    </span>
+    {!preview && (
+      <span className="word">
+        {s.word === "delivered" ? <Icon.check aria-hidden="true" /> : s.word === "waiting" ? <Icon.clock aria-hidden="true" /> : null}
+        {s.word}
+      </span>
+    )}
   </li>
 );
 
 /** The case as rows, for a panel too narrow for the circuit. */
 const CaseStack: React.FC<{ view: CaseCircuitView }> = ({ view }) => {
   const { model } = view;
+  // Which way each leg goes, as the wide circuit's lane titles say (the rows have no lanes), with short chain names:
+  // the steps around it name them in full.
+  const way = { dispute: "Dispute to Arbitrum", ruling: `${view.failure ? "Failure" : "Ruling"} back to Arc` };
   const legRow = (leg: "dispute" | "ruling") => {
     const L: CaseLeg = view[leg];
-    const caption = model[leg].caption;
     return (
       <li key={leg} className="leg" data-testid={`case-leg-${leg}`} data-status={model[leg].status}>
-        <p className="rule">{L.strands.length > 0 ? `Bridges · ${caption}` : caption}</p>
+        <p className="rule">{`${way[leg]} · ${model[leg].caption}`}</p>
         {L.strands.length > 0 && (
           <ul>
             {L.strands.map((s) => (
-              <BridgeRow key={s.id} s={s} leg={leg} title={view.strands[leg][s.id]?.title} />
+              <BridgeRow key={s.id} s={s} leg={leg} title={view.strands[leg][s.id]?.title} preview={view.preview} />
             ))}
           </ul>
         )}
@@ -296,12 +311,12 @@ const CaseStack: React.FC<{ view: CaseCircuitView }> = ({ view }) => {
     const state = model.nodes[k];
     const own = view.nodes[k];
     return (
-      <li key={k} className={`step ${state}`} data-testid={`case-step-${k}`} data-state={state}>
+      <li key={k} className={`step ${state}${view.preview ? " preview" : ""}`} data-testid={`case-step-${k}`} data-state={state}>
         <span className="mark" aria-hidden="true">
-          {MARK[state]}
+          {view.preview ? null : MARK[state]}
         </span>
         <span className="what">
-          <span className="visually-hidden">{`${STATE_WORD[state]}: `}</span>
+          {!view.preview && <span className="visually-hidden">{`${STATE_WORD[state]}: `}</span>}
           <b>{model.titles[k]}</b>
           <span className="sub">{model.sub[k]}</span>
         </span>
@@ -353,6 +368,7 @@ export const CaseCircuit: React.FC<{ view: CaseCircuitView }> = ({ view }) => {
             strand: (leg, id) => view.strands[leg][id],
             waitMark: true,
             color: (id) => KIND_COLOR[kinds.get(id) ?? "other"],
+            evenReady: view.preview,
           }}
         />
       </div>

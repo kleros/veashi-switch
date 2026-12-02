@@ -2,7 +2,7 @@
 // (../fixtures.ts) with the bridges the links read would attach. For the model tests and the development preview
 // (CircuitPreview.tsx); never in a build.
 import type { Hex } from "viem";
-import type { BridgeFacts } from "../bridges";
+import type { BridgeFacts, GatewayBridges } from "../bridges";
 import { FIXTURES } from "../fixtures";
 import type { DisputeTxs, FollowRead, TxRef } from "../model";
 
@@ -65,6 +65,11 @@ export const CIRCUIT_FIXTURES = {
       back: stored([0, 1, 2], 360),
     }),
   },
+  /** The Arc route since 2 Dec 2026: CCTP v2 alone (oracle 1 on that gateway), the case before the jurors. */
+  "cctp-in-court": {
+    title: "1 bridge · CCTP v2, case open",
+    read: withBridges(FIXTURES["case-voting"], { threshold: 1, oracles: [{ id: 1, provider: "cctp" }], out: stored([1], 390), back: {} }),
+  },
   /** The court could not open the case; a reporter without a name shows as "Bridge #4". */
   "not-opened": {
     title: "Case not opened · a nameless bridge",
@@ -73,3 +78,36 @@ export const CIRCUIT_FIXTURES = {
 } satisfies Record<string, { title: string; read: FollowRead }>;
 
 export type CircuitFixtureName = keyof typeof CIRCUIT_FIXTURES;
+
+/**
+ * The ForeignGateway's bridges, as the buy page's preview reads them before any dispute. "arc-today" is the Arc
+ * gateway as read on 2 Dec 2026 (its own numbering): Axelar enabled but not in the default, CCTP v2 the default,
+ * LayerZero disabled.
+ */
+export const GATEWAY_FIXTURES = {
+  "arc-today": {
+    title: "Preview · CCTP v2 is the default, 1 of 1",
+    gateway: {
+      oracles: [
+        { id: 0, provider: "axelar", enabled: true },
+        { id: 1, provider: "cctp", enabled: true },
+        { id: 2, provider: "layer-zero", enabled: false },
+      ],
+      defaults: { ids: [1], threshold: 1 },
+    },
+  },
+  "two-of-three": {
+    title: "Preview · 2 of 3 must agree",
+    gateway: {
+      oracles: [
+        { ...AXELAR, enabled: true },
+        { ...LAYERZERO, enabled: true },
+        { ...CCTP, enabled: true },
+        { ...CCIP, enabled: false },
+      ],
+      defaults: { ids: [0, 1, 2], threshold: 2 },
+    },
+  },
+} satisfies Record<string, { title: string; gateway: GatewayBridges }>;
+
+export type GatewayFixtureName = keyof typeof GATEWAY_FIXTURES;

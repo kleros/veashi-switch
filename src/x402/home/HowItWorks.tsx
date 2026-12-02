@@ -141,15 +141,15 @@ export function guide(params?: DemoParams): Guide {
             title: "Several bridges: k of n must agree",
             text:
               "A message between Arc and Arbitrum crosses over its route's bridges: Axelar, LayerZero, CCTP v2 or CCIP. " +
-              "A route can use one bridge or several, and each dispute names its bridges " +
-              "and how many must deliver, for example 2 of 3. Once that many have delivered, the gateway can act, so a " +
-              "slow or stuck bridge does not hold the case up.",
+              "A route can use one bridge or several, and sets how many must deliver, for example 2 of 3: once that many " +
+              "have delivered, the case goes on, so a slow or stuck bridge does not hold it up. A dispute keeps the " +
+              "bridges it opened with; a buyer cannot pick them.",
           },
           {
             title: "Reading the case's circuit",
             text:
-              "On a payment's page, the top lane carries the dispute from Arc Testnet to Kleros Court on Arbitrum " +
-              "Sepolia, and the bottom lane brings the ruling back. The padlock is the escrow: shut while it holds the " +
+              "On the buy page and a payment's page, the top lane carries the dispute from Arc Testnet to Kleros Court " +
+              "on Arbitrum Sepolia, and the bottom lane brings the ruling back. The padlock is the escrow: shut while it holds the " +
               "money, open once it pays out. Each strand is one bridge; the circle where they meet counts the " +
               "deliveries against the number needed.",
             list: [

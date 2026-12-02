@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Hex } from "viem";
+import type { KlerosX402PaymentStatus } from "kleros-x402-sdk";
 import { readFolder } from "./folder";
 import { noTxs, pollMs, type FollowRead } from "./model";
-import { readLinks, readStatus } from "./read";
+import { readCaseLinks, readCourt, readLinks, readStatus } from "./read";
 
 /** How long a payment the escrow does not know is read again for: a payment just made shows within seconds. */
 export const NOT_FOUND_MS = 5 * 60_000;
@@ -51,6 +52,51 @@ export function useFollow(hash: Hex | null) {
   };
   const notFoundPolling = s?.status.stage === "not-found" && Date.now() - startedAt <= NOT_FOUND_MS;
   return { query: stage, read, linksLoading: links.isFetching && !links.data, notFoundPolling };
+}
+
+/**
+ * The payment page's read for a status another page polls itself (the buy page while its case is in court), again each
+ * time that page read the status (`readAt`); Arc's RPC rate-limits bursts, so the status is not read a second time.
+ * An open case's period is read on its own, from Arbitrum alone, so the jurors' node does not wait for the links' log
+ * scans, as readStatus reads it beside the status for the payment page. The links start where that page's reads do
+ * (`start`). Undefined while off or before the first status.
+ */
+export function useCaseRead(
+  hash: Hex,
+  status: KlerosX402PaymentStatus | undefined,
+  readAt: number,
+  on: boolean,
+  start?: { fromBlock?: bigint; homeFromBlock?: bigint },
+): FollowRead | undefined {
+  const caseNumber = status?.dispute?.step === "case-open" ? status.dispute.caseNumber : undefined;
+  const court = useQuery({
+    queryKey: ["x402-case-court", hash.toLowerCase(), readAt],
+    // react-query takes no undefined: a court that did not answer is null
+    queryFn: async () => (await readCourt(caseNumber!)) ?? null,
+    enabled: on && caseNumber !== undefined,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+  const links = useQuery({
+    queryKey: ["x402-case-links", hash.toLowerCase(), readAt],
+    queryFn: () => readCaseLinks(hash, status!, start),
+    enabled: on && !!status?.dispute,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+    retry: 0,
+    refetchOnWindowFocus: false,
+  });
+  if (!on || !status) return undefined;
+  const data = links.data;
+  return {
+    status,
+    readAt,
+    txs: data?.txs ?? noTxs(),
+    ...(caseNumber !== undefined && court.data && { court: court.data }),
+    ...(data?.linksError && { linksError: data.linksError }),
+  };
 }
 
 /**

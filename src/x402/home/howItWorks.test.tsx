@@ -59,6 +59,9 @@ describe("x402 How it works", () => {
     expect(t).not.toMatch(/each way/);
     expect(t).not.toMatch(/much longer than the trip out/);
     expect(t).toMatch(/how many must deliver, for example 2 of 3/);
+    // the buy page draws the bridges and offers no choice of them: the guide says so too
+    expect(t).toContain("A dispute keeps the bridges it opened with; a buyer cannot pick them.");
+    expect(t).toContain("On the buy page and a payment's page, the top lane carries the dispute");
     for (const site of ["Axelarscan", "LayerZero Scan", "the CCIP explorer", "CCTP v2 has no public explorer"]) expect(t).toContain(site);
     expect(t).toContain("There the buyer is called the payer.");
   });

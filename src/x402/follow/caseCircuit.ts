@@ -8,7 +8,7 @@
 import type { KlerosX402DisputeStep } from "kleros-x402-sdk";
 import type { CircuitModel, LegModel, NodeKey, NodeState, StrandState } from "../../components/circuitModel";
 import type { LegName } from "../../components/circuitGeometry";
-import { bridgeKind, bridgeName, messageLink, type BridgeFacts, type BridgeKind } from "./bridges";
+import { bridgeKind, bridgeName, defaultBridgeFacts, messageLink, type BridgeFacts, type BridgeKind, type GatewayBridges } from "./bridges";
 import {
   amountOf,
   arbTxUrl,
@@ -87,6 +87,8 @@ export interface CaseCircuitView {
   /** The circuit's name and its description in words (the escrow, each node, each bridge's state). */
   label: string;
   desc: string;
+  /** The way a dispute would go, before there is one (previewCircuit): no states, no counts, no links. */
+  preview?: boolean;
 }
 
 const SUCCESS: KlerosX402DisputeStep[] = ["sent", "delivered", "case-open", "ruled", "ruling-received", "settlement-deferred", "executed"];
@@ -352,6 +354,89 @@ export function caseCircuit(read: FollowRead): CaseCircuitView | null {
       `Escrow: ${escrow.amount}, ${escrow.label.toLowerCase()}. In order: ${titles.foreignOut}; over the bridges ` +
       `(${words(dispute)}; ${dispute.threshold} must agree); ${titles.homeIn}; ${titles.court}; ${titles.homeOut}; ` +
       `back over the bridges (${words(ruling)}); ${titles.foreignIn}.`,
+  };
+}
+
+/** The preview names what will happen, in the payment page's words where they fit: events, never an instruction. */
+const PREVIEW_TITLES: Record<NodeKey, string> = {
+  foreignOut: "Dispute sent",
+  homeIn: "Case opens",
+  court: "Jurors decide",
+  homeOut: "Ruling sent",
+  foreignIn: "Money moves",
+};
+
+/**
+ * The way a dispute opened now would go, before there is one: one strand per bridge in the gateway's default selection
+ * (the escrow's dispute takes it, and keeps it), out along the top and back along the bottom, with the amount held in
+ * escrow at the centre. Nothing is in progress: no node state, no count at the junctions, no link. `gateway` is
+ * undefined while it is read, and `failed` once that read failed: one neutral strand then, drawn off, and the caption
+ * says why.
+ */
+export function previewCircuit(gateway: GatewayBridges | undefined, amount: string, failed = false): CaseCircuitView {
+  const facts = gateway && gateway.defaults.ids.length > 0 ? defaultBridgeFacts(gateway) : undefined;
+  const strands = (facts?.oracles ?? []).map(
+    (o): CaseStrand => ({ id: o.id, name: bridgeName(o.provider, o.id), kind: bridgeKind(o.provider), word: "not sent" }),
+  );
+  const threshold = facts?.threshold ?? 1;
+  const L: CaseLeg = { sent: false, met: false, delivered: 0, threshold, strands };
+  const caption =
+    strands.length > 0
+      ? `${threshold} of ${strands.length} must agree`
+      : gateway
+        ? "No default bridges"
+        : failed
+          ? "Bridges not read"
+          : "Reading bridges…";
+  const oracles = strands.length > 0 ? strands.map((s) => ({ id: s.id, name: s.name })) : [{ id: UNREAD, name: "Bridges" }];
+  const sub: Record<NodeKey, string> = {
+    foreignOut: CHAINS.foreign,
+    homeIn: CHAINS.home,
+    court: "Kleros Court",
+    homeOut: CHAINS.home,
+    foreignIn: CHAINS.foreign,
+  };
+  const model: CircuitModel = {
+    oracles,
+    selected: strands.map((s) => s.id),
+    threshold,
+    dispute: legModel(L, caption),
+    ruling: legModel(L, caption),
+    nodes: { foreignOut: "idle", homeIn: "idle", court: "idle", homeOut: "idle", foreignIn: "idle" },
+    titles: PREVIEW_TITLES,
+    sub,
+    tx: {},
+    bulb: "off",
+    bulbLabel: ["", ""],
+    schematic: true,
+  };
+  // No third line on any node: nothing has happened to name.
+  const nodes: Partial<Record<NodeKey, NodeSkin>> = Object.fromEntries(
+    (Object.keys(PREVIEW_TITLES) as NodeKey[]).map((k) => [k, { note: "" }]),
+  );
+  const strandSkin = (what: string) => Object.fromEntries(strands.map((s) => [s.id, { title: `${s.name} carries ${what}` }]));
+  const names = strands.length > 0 ? strands.map((s) => s.name).join(", ") : caption.toLowerCase();
+  return {
+    headline: "Where a dispute goes",
+    final: false,
+    failure: false,
+    // what the escrow would do, not what it does: nothing is paid yet
+    escrow: { state: "held", amount, label: "Held until the ruling" },
+    dispute: L,
+    ruling: L,
+    model,
+    lanes: [`Dispute · ${CHAINS.foreign} → ${CHAINS.home}`, `Ruling · ${CHAINS.foreign} ← ${CHAINS.home}`],
+    nodes,
+    strands: {
+      dispute: strandSkin(`the dispute to ${CHAINS.home}`),
+      ruling: strandSkin(`the ruling back to ${CHAINS.foreign}`),
+    },
+    label: `Where a dispute goes: to Kleros Court on ${CHAINS.home}, and the ruling back to ${CHAINS.foreign}`,
+    desc:
+      `Escrow: ${amount}, held until the ruling. In order: ${PREVIEW_TITLES.foreignOut} on ${CHAINS.foreign}; over the bridges (${names}` +
+      `${strands.length > 0 ? `; ${threshold} must agree` : ""}); ${PREVIEW_TITLES.homeIn}; ${PREVIEW_TITLES.court}; ` +
+      `${PREVIEW_TITLES.homeOut}; back over the same bridges; ${PREVIEW_TITLES.foreignIn}.`,
+    preview: true,
   };
 }
 

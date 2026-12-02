@@ -23,6 +23,8 @@ export const foreignGatewayReadAbi = parseAbi([
   "function disputeHashtoDisputeData(bytes32) view returns (uint248 id, bool ruled, address arbitrable, bool relayed, address feeToken, uint256 feesForJurors, uint256 feesForBridging)",
   "function getDisputeOracles(bytes32) view returns ((uint256[] oracleIDs, uint256 threshold))",
   "function oracles(uint256) view returns (address outboundReporter, address outboundAdapter, address inboundAdapter, bool enabled)",
+  "function oracleCount() view returns (uint256)",
+  "function getDefaultOracles() view returns ((uint256[] oracleIDs, uint256 threshold))",
 ]);
 
 const HASH_STORED = "event HashStored(uint256 indexed id, bytes32 indexed hash)";

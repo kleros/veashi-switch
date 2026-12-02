@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Address, Hex } from "viem";
 import type { KlerosX402DisputeStep, KlerosX402PaymentStatus } from "kleros-x402-sdk";
-import { caseLine, formatDuration, LOOP, loopProgress, offeredMoves, payoutOf, secondsLeft, stepOf, type LocalMove } from "./model";
+import { CIRCUIT_FIXTURES } from "../follow/dev/circuitFixtures";
+import type { FollowRead } from "../follow/model";
+import { caseLine, courtCase, formatDuration, offeredMoves, payoutOf, secondsLeft, stepOf, type LocalMove } from "./model";
 
 const PAYER = "0x4b077478F25649783598390c6e8F1989AF4ef36c" as Address;
 const OTHER = "0x00000000000000000000000000000000000000aa" as Address;
@@ -95,7 +97,7 @@ describe("offeredMoves", () => {
   });
 });
 
-describe("loopProgress and caseLine", () => {
+describe("caseLine", () => {
   const steps: KlerosX402DisputeStep[] = [
     "sent",
     "delivered",
@@ -108,27 +110,45 @@ describe("loopProgress and caseLine", () => {
     "failure-received",
     "reopened",
   ];
-  it("places every step the reader returns on the loop", () => {
-    expect(steps.map((s) => loopProgress(s))).toEqual([
-      { done: 2, current: null, failed: null },
-      { done: 2, current: 2, failed: null },
-      { done: 3, current: 3, failed: null },
-      { done: 4, current: 4, failed: null },
-      { done: 6, current: 6, failed: null },
-      { done: 6, current: 6, failed: null },
-      { done: 7, current: null, failed: null },
-      { done: 2, current: null, failed: 2 },
-      { done: 2, current: null, failed: 2 },
-      { done: 2, current: null, failed: 2 },
-    ]);
-    expect(loopProgress(undefined)).toEqual({ done: 1, current: null, failed: null });
-    expect(LOOP).toHaveLength(7);
-  });
   it("says in a sentence where each step is", () => {
     for (const s of [undefined, ...steps]) expect(caseLine(s)).toMatch(/^[A-Z].*\.$/);
     // The reader does not say which court period the case is in: the line claims no more than "open".
     expect(caseLine("case-open")).toMatch(/has the case/);
     expect(caseLine("case-open")).not.toMatch(/deciding|voting/);
+  });
+});
+
+describe("courtCase", () => {
+  const read = CIRCUIT_FIXTURES["cctp-in-court"].read; // dispute 2, its fee recorded on Arc: 2.545 USDC
+  const recorded = 2_545_000_000_000_000_000n;
+  const confirmed = 2_025_000_000_000_000_000n;
+  const unrecorded: FollowRead = { ...read, txs: { ...read.txs, disputes: read.txs.disputes.map(({ fee: _f, ...d }) => d) } };
+  const mine = (disputeID: bigint, fee?: bigint): LocalMove => ({ kind: "disputed", hash: "0x01", disputeID, ...(fee !== undefined && { fee }) });
+
+  it("draws the case from the same read as the status, with the fee Arc recorded", () => {
+    const c = courtCase(read, null);
+    expect(c.circuit?.model.nodes.court).toBe("active");
+    expect(c.feeWei).toBe(recorded);
+    // Arc's record wins over this browser's confirmation
+    expect(courtCase(read, mine(2n, confirmed)).feeWei).toBe(recorded);
+  });
+
+  it("gives no fee until one is known: this browser's confirmed one stands in, never a quote", () => {
+    expect(courtCase(unrecorded, null).feeWei).toBeUndefined();
+    expect(courtCase(unrecorded, mine(2n, confirmed)).feeWei).toBe(confirmed);
+    expect(courtCase(undefined, null)).toEqual({ circuit: null });
+  });
+
+  it("draws nothing while Arc does not show this browser's new dispute, and keeps its confirmed fee", () => {
+    // the status still names dispute 2 (or none) after dispute 3 was sent from here
+    expect(courtCase(read, mine(3n, confirmed))).toEqual({ circuit: null, feeWei: confirmed });
+    const before: FollowRead = { ...read, status: { ...read.status, dispute: undefined } };
+    expect(courtCase(before, mine(3n))).toEqual({ circuit: null });
+  });
+
+  it("passes a failed links read on, so the panel can say its bridges may be behind", () => {
+    expect(courtCase({ ...read, linksError: "busy" }, null).linksError).toBe("busy");
+    expect(courtCase(read, null).linksError).toBeUndefined();
   });
 });
 
