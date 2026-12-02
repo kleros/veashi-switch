@@ -99,7 +99,7 @@ Settings live in `config/testnet.json`, bundled at build time, as a list of [rou
 | Route | `id` | From | Court on | Pay in | Oracles |
 | --- | --- | --- | --- | --- | --- |
 | default | `base` | Base Sepolia | Arbitrum Sepolia, through HomeGateway 1 | ETH or USDC | the ForeignGateway's (Vea, CCIP, LayerZero, deBridge) |
-| | `arc` | Arc testnet (5042002) | Arbitrum Sepolia, through HomeGateway 2 | USDC, Arc's gas token (18 decimals) | the ForeignGateway's (Axelar, the default; CCTP v2, delivered by hand; LayerZero, disabled) |
+| | `arc` | Arc testnet (5042002) | Arbitrum Sepolia, through HomeGateway 2 | USDC, Arc's gas token (18 decimals) | the ForeignGateway's (CCTP v2, the default since 2 Dec, delivered by hand; Axelar; LayerZero, disabled) |
 
 A route is `{ id, foreign: { chainId, name, rpcUrl, explorerUrl, fromBlock, addresses }, home: { ..., addresses } }`, with these optional keys:
 
