@@ -3,6 +3,7 @@ import styled from "styled-components";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { Copiable } from "@kleros/ui-components-library";
 import type { Address, WalletState } from "../data";
+import { X402_TEST_SIGNER_ID } from "../data/wagmi";
 import { describeError, isRejection } from "./errors";
 import { shortAddress } from "./format";
 import { routeConfig, type WalletGate } from "./route";
@@ -33,8 +34,9 @@ function useWalletState(): Wallet {
   const { disconnect } = useDisconnect();
   const { switchChainAsync, isPending: switching } = useSwitchChain();
   const [error, setError] = useState<string | null>(null);
-  // createWagmiConfig gives the injected connector(s) and, on the devnet build, the dev-account test connector.
-  const injected = connectors.find((c) => c.type === "injected");
+  // createWagmiConfig gives the injected connector(s) and, on the devnet build, the dev-account test connector. The
+  // x402 demo's dev test wallet is injected too, but signs on Arc only: the lightbulb uses the browser's wallet.
+  const injected = connectors.find((c) => c.type === "injected" && c.id !== X402_TEST_SIGNER_ID);
   const test = env.testWallet ? connectors.find((c) => c.type !== "injected") : undefined;
   const status: WalletState["status"] =
     account.status === "connected"

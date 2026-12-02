@@ -1,15 +1,15 @@
 import React, { useEffect, useRef } from "react";
-import styled from "styled-components";
+import styled, { css } from "styled-components";
 import { helpNote, helpStages, helpTerms } from "./copy";
 import { Icon, IconButton } from "./ui";
 
-const Dialog = styled.dialog`
+const Dialog = styled.dialog<{ $width: number }>`
   border: 1px solid var(--stroke-strong);
   border-radius: var(--r-lg);
   background: var(--surface);
   color: var(--text);
   padding: 0;
-  width: min(560px, calc(100% - 32px));
+  width: min(${(p) => p.$width}px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
   box-shadow: var(--shadow);
   &::backdrop {
@@ -26,11 +26,27 @@ const In = styled.div`
   }
 `;
 
-const Top = styled.div`
+const Top = styled.div<{ $sticky?: boolean }>`
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
+  ${(p) =>
+    p.$sticky &&
+    css`
+      /* a long dialog scrolls under its title, so Close stays in reach */
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      margin: -24px -24px 0;
+      padding: 24px 24px 12px;
+      background: var(--surface);
+      box-shadow: 0 1px 0 var(--stroke);
+      @media (max-width: 640px) {
+        margin: -18px -18px 0;
+        padding: 18px 18px 10px;
+      }
+    `}
 `;
 
 const Steps = styled.ol`
@@ -73,15 +89,21 @@ const Note = styled.p`
 `;
 
 /**
- * "How it works": a native modal dialog (the library has no modal). Escape closes it natively; on close the focus
- * goes back to whatever opened it.
+ * A native modal dialog with a title and Close (the library has no modal). Escape closes it natively; on close the
+ * focus goes back to whatever opened it. Both demos' "How it works" use it.
  */
-export const HelpDialog: React.FC<{
+export const ModalDialog: React.FC<{
   open: boolean;
   onClose: () => void;
-  names?: { foreign: string; home: string; testnet?: boolean };
-}> = ({ open, onClose, names }) => {
-  const network = names?.testnet ? "testnet" : "devnet";
+  /** The title's id, which names the dialog. */
+  titleId: string;
+  title: React.ReactNode;
+  testId: string;
+  width?: number;
+  /** The title and Close stay at the top while a long dialog scrolls. */
+  stickyHead?: boolean;
+  children: React.ReactNode;
+}> = ({ open, onClose, titleId, title, testId, width = 560, stickyHead, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -107,37 +129,52 @@ export const HelpDialog: React.FC<{
   return (
     <Dialog
       ref={ref}
-      aria-labelledby="help-h"
-      data-testid="help-dialog"
+      $width={width}
+      aria-labelledby={titleId}
+      data-testid={testId}
       onClick={(e) => {
         if (e.target === ref.current) ref.current?.close();
       }}
     >
       <In>
-        <Top>
-          <h2 id="help-h">How a switch request works</h2>
+        <Top $sticky={stickyHead}>
+          <h2 id={titleId}>{title}</h2>
           <IconButton type="button" aria-label="Close" onClick={() => ref.current?.close()}>
             <Icon.close />
           </IconButton>
         </Top>
-        <Steps data-testid="help-stages">
-          {helpStages(network).map((st) => (
-            <li key={st.lead}>
-              <b>{st.lead}</b> {st.rest}
-            </li>
-          ))}
-        </Steps>
-        <h3>Words on these pages</h3>
-        <Terms data-testid="help-terms">
-          {helpTerms(network).map((t) => (
-            <React.Fragment key={t.term}>
-              <dt>{t.term}</dt>
-              <dd>{t.text}</dd>
-            </React.Fragment>
-          ))}
-        </Terms>
-        <Note>{helpNote(network)}</Note>
+        {children}
       </In>
     </Dialog>
+  );
+};
+
+/** "How it works" for the Gateway Lightbulb: the stages of a switch request and the words on its pages. */
+export const HelpDialog: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  names?: { foreign: string; home: string; testnet?: boolean };
+}> = ({ open, onClose, names }) => {
+  const network = names?.testnet ? "testnet" : "devnet";
+  return (
+    <ModalDialog open={open} onClose={onClose} titleId="help-h" title="How a switch request works" testId="help-dialog">
+      <Steps data-testid="help-stages">
+        {helpStages(network).map((st) => (
+          <li key={st.lead}>
+            <b>{st.lead}</b> {st.rest}
+          </li>
+        ))}
+      </Steps>
+      <h3>Words on these pages</h3>
+      <Terms data-testid="help-terms">
+        {helpTerms(network).map((t) => (
+          <React.Fragment key={t.term}>
+            <dt>{t.term}</dt>
+            <dd>{t.text}</dd>
+          </React.Fragment>
+        ))}
+      </Terms>
+      <Note>{helpNote(network)}</Note>
+    </ModalDialog>
   );
 };

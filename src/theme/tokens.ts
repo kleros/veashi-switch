@@ -23,6 +23,8 @@ function extend(base: typeof darkTheme, name: ThemeName) {
     purple: base.klerosUIComponentsPrimaryPurple,
     purple2: base.klerosUIComponentsSecondaryPurple,
     blue: dark ? base.klerosUIComponentsPrimaryBlue : "#0077c8",
+    // A link on a tinted box (surface-2, tint): #0077c8 reads 4.49:1 there in the light theme, this one at least 4.5.
+    blueOnTint: dark ? base.klerosUIComponentsPrimaryBlue : "#006cb6",
     ok: dark ? base.klerosUIComponentsSuccess : "#007a1b",
     okBg: base.klerosUIComponentsSuccessLight,
     warn: dark ? base.klerosUIComponentsWarning : "#8f5500",
@@ -64,6 +66,7 @@ export function cssVars(t: AppTheme): string {
     purple: t.purple,
     "purple-2": t.purple2,
     blue: t.blue,
+    "blue-on-tint": t.blueOnTint,
     ok: t.ok,
     "ok-bg": t.okBg,
     warn: t.warn,

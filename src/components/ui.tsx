@@ -165,7 +165,8 @@ export const ButtonLink = styled(Link)<{ $primary?: boolean }>`
   padding: 9px 24px;
   text-decoration: none;
   min-height: 44px;
-  color: ${({ $primary }) => ($primary ? "var(--on-primary, #1b1b2f)" : "var(--blue)")};
+  /* the library's own primary-button text: white on the light theme's blue (4.7:1), deep purple on the dark one's */
+  color: ${({ $primary, theme }) => ($primary ? theme.klerosUIComponentsWhiteBackground : "var(--blue)")};
   background: ${({ $primary, theme }) => ($primary ? theme.klerosUIComponentsPrimaryBlue : "var(--surface)")};
   border: 1px solid ${({ theme }) => theme.klerosUIComponentsPrimaryBlue};
   &:hover {
